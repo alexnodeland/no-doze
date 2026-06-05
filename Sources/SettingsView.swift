@@ -1,0 +1,88 @@
+// SettingsView.swift
+// VIEW (excluded from the coverage gate): the settings window. State mirrors the
+// Settings model and writes back on change; the decisions it surfaces (login-item
+// status, update availability) are computed by the covered core.
+
+import SwiftUI
+
+struct SettingsView: View {
+    @ObservedObject var model: AppViewModel
+
+    @State private var allowDisplaySleep = false
+    @State private var clamshellAC = false
+    @State private var autoOffEnabled = true
+    @State private var lowBatteryThreshold = 20.0
+    @State private var notifyOnExpiry = true
+    @State private var restoreLastSession = false
+    @State private var autoCheckUpdates = true
+
+    var body: some View {
+        Form {
+            Section("General") {
+                Toggle("Launch at login", isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
+                Picker("Appearance", selection: Binding(get: { model.appearance }, set: { model.setAppearance($0) })) {
+                    Text("Follow System").tag(Appearance.system)
+                    Text("Light").tag(Appearance.light)
+                    Text("Dark").tag(Appearance.dark)
+                }
+            }
+
+            Section("Staying awake") {
+                Toggle("Allow the display to sleep (keep only the system awake)", isOn: $allowDisplaySleep)
+                    .onChange(of: allowDisplaySleep) { model.settings.allowDisplaySleep = allowDisplaySleep }
+                Toggle("Keep awake with the lid closed", isOn: $clamshellAC)
+                    .onChange(of: clamshellAC) { model.settings.clamshellAC = clamshellAC }
+                Text("Lid-closed only works on AC power — macOS sleeps a closed lid on battery regardless.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("Battery") {
+                Toggle("Turn off automatically on low battery", isOn: $autoOffEnabled)
+                    .onChange(of: autoOffEnabled) { model.settings.autoOffEnabled = autoOffEnabled }
+                if autoOffEnabled {
+                    HStack {
+                        Text("Threshold")
+                        Slider(value: $lowBatteryThreshold, in: 5...50, step: 5)
+                            .onChange(of: lowBatteryThreshold) { model.settings.lowBatteryThreshold = Int(lowBatteryThreshold) }
+                        Text("\(Int(lowBatteryThreshold))%").monospacedDigit().frame(width: 40, alignment: .trailing)
+                    }
+                }
+            }
+
+            Section("Notifications & sessions") {
+                Toggle("Notify when a session ends", isOn: $notifyOnExpiry)
+                    .onChange(of: notifyOnExpiry) { model.settings.notifyOnExpiry = notifyOnExpiry }
+                Toggle("Restore the last session at launch", isOn: $restoreLastSession)
+                    .onChange(of: restoreLastSession) { model.settings.restoreLastSession = restoreLastSession }
+            }
+
+            Section("Updates") {
+                Toggle("Check for updates automatically", isOn: $autoCheckUpdates)
+                    .onChange(of: autoCheckUpdates) { model.settings.autoCheckUpdates = autoCheckUpdates }
+                HStack {
+                    Button("Check Now") { model.checkForUpdates() }
+                    Spacer()
+                    if let update = model.latestUpdate {
+                        Text(update.isAvailable ? "Update available: \(update.version)" : "Up to date")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 460, height: 480)
+        .onAppear(perform: loadFromSettings)
+    }
+
+    private func loadFromSettings() {
+        allowDisplaySleep = model.settings.allowDisplaySleep
+        clamshellAC = model.settings.clamshellAC
+        autoOffEnabled = model.settings.autoOffEnabled
+        lowBatteryThreshold = Double(model.settings.lowBatteryThreshold)
+        notifyOnExpiry = model.settings.notifyOnExpiry
+        restoreLastSession = model.settings.restoreLastSession
+        autoCheckUpdates = model.settings.autoCheckUpdates
+    }
+}

@@ -1,0 +1,75 @@
+import XCTest
+
+@testable import NoDozeCore
+
+final class SettingsTests: XCTestCase {
+
+    func testDefaults() {
+        let settings = Settings(store: FakeKeyValueStore())
+        XCTAssertEqual(settings.appearance, .system)
+        XCTAssertFalse(settings.allowDisplaySleep)
+        XCTAssertFalse(settings.clamshellAC)
+        XCTAssertEqual(settings.lowBatteryThreshold, 20)
+        XCTAssertTrue(settings.autoOffEnabled)
+        XCTAssertTrue(settings.notifyOnExpiry)
+        XCTAssertFalse(settings.restoreLastSession)
+        XCTAssertTrue(settings.autoCheckUpdates)
+    }
+
+    func testAppearanceRoundTrips() {
+        let settings = Settings(store: FakeKeyValueStore())
+        settings.appearance = .dark
+        XCTAssertEqual(settings.appearance, .dark)
+        settings.appearance = .light
+        XCTAssertEqual(settings.appearance, .light)
+    }
+
+    func testInvalidAppearanceStringFallsBackToSystem() {
+        let store = FakeKeyValueStore()
+        store.set("garbage", forKey: "appearance")
+        XCTAssertEqual(Settings(store: store).appearance, .system)
+    }
+
+    func testBooleanAndIntSettersRoundTrip() {
+        let settings = Settings(store: FakeKeyValueStore())
+        settings.allowDisplaySleep = true
+        settings.clamshellAC = true
+        settings.lowBatteryThreshold = 30
+        settings.autoOffEnabled = false
+        settings.notifyOnExpiry = false
+        settings.restoreLastSession = true
+        settings.autoCheckUpdates = false
+        XCTAssertTrue(settings.allowDisplaySleep)
+        XCTAssertTrue(settings.clamshellAC)
+        XCTAssertEqual(settings.lowBatteryThreshold, 30)
+        XCTAssertFalse(settings.autoOffEnabled)
+        XCTAssertFalse(settings.notifyOnExpiry)
+        XCTAssertTrue(settings.restoreLastSession)
+        XCTAssertFalse(settings.autoCheckUpdates)
+    }
+
+    func testAssertionFlagsDefault() {
+        let settings = Settings(store: FakeKeyValueStore())
+        XCTAssertEqual(settings.assertionFlags, .fullyAwake)
+    }
+
+    func testAssertionFlagsWithDisplaySleepAndClamshell() {
+        let settings = Settings(store: FakeKeyValueStore())
+        settings.allowDisplaySleep = true
+        settings.clamshellAC = true
+        XCTAssertEqual(settings.assertionFlags, AssertionFlags(preventDisplaySleep: false, clamshellAC: true))
+    }
+
+    func testMigrationStampsVersionOnFreshStore() {
+        let store = FakeKeyValueStore()
+        _ = Settings(store: store)
+        XCTAssertEqual(store.integer(forKey: "settingsVersion"), Settings.currentVersion)
+    }
+
+    func testMigrationIsANoOpWhenCurrent() {
+        let store = FakeKeyValueStore()
+        store.set(Settings.currentVersion, forKey: "settingsVersion")
+        _ = Settings(store: store)
+        XCTAssertEqual(store.integer(forKey: "settingsVersion"), Settings.currentVersion)
+    }
+}

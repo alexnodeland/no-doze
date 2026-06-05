@@ -1,0 +1,137 @@
+// SessionController.swift
+// Applies the pure TransitionPlanner's effects via ports, and holds the small
+// amount of imperative glue the planner can't: spawn-failure rollback (ADR 0013),
+// epoch-keyed timers, the periodic UI ticker, and battery-arm hysteresis state.
+// In coverage. Imports only Foundation.
+//
+// The port callbacks capture `unowned self`: the controller *owns* its ports, so
+// they never outlive it and there is no retain cycle — and no optional-chaining
+// branch to leave uncovered.
+
+import Foundation
+
+final class SessionController {
+    private let engine: SleepPreventing
+    private let clock: MonotonicClock
+    private let scheduler: Scheduler
+    private let pidProvider: PIDProviding
+    private let notifier: Notifying
+    private let settings: Settings
+
+    private(set) var state: AwakeState = .idle
+    private var batteryArmed = true
+    private var expiryTimer: Cancellable?
+    private var ticker: Cancellable?
+
+    /// Output hooks (non-optional with no-op defaults so there is no call branch).
+    var onStateChange: (AwakeState) -> Void = { _ in }
+    var onRemaining: (Int) -> Void = { _ in }
+    var onError: () -> Void = {}
+    var onSessionEnded: (UInt64) -> Void = { _ in }
+
+    init(
+        engine: SleepPreventing,
+        clock: MonotonicClock,
+        scheduler: Scheduler,
+        pidProvider: PIDProviding,
+        notifier: Notifying,
+        settings: Settings
+    ) {
+        self.engine = engine
+        self.clock = clock
+        self.scheduler = scheduler
+        self.pidProvider = pidProvider
+        self.notifier = notifier
+        self.settings = settings
+    }
+
+    func handle(_ event: Event) {
+        if case .lowPower(let snapshot) = event,
+            BatteryPolicy.shouldRearm(snapshot, lowThreshold: settings.lowBatteryThreshold, margin: Settings.lowBatteryMargin)
+        {
+            batteryArmed = true
+        }
+        let context = PlanContext(
+            now: clock.nowMono(),
+            wallNow: clock.wallNow(),
+            pid: pidProvider.currentPID,
+            flags: settings.assertionFlags,
+            batteryArmed: batteryArmed && settings.autoOffEnabled,
+            batteryLowThreshold: settings.lowBatteryThreshold
+        )
+        let plan = TransitionPlanner.plan(state: state, event: event, context: context)
+        apply(plan)
+    }
+
+    private func apply(_ plan: Plan) {
+        var spawnFailed = false
+        for effect in plan.effects {
+            switch effect {
+            case .spawn(let argv, let epoch):
+                engine.setTerminationHandler(epoch: epoch) { [unowned self] in
+                    self.handle(.engineTerminated(epoch: epoch))
+                }
+                if !engine.start(epoch: epoch, arguments: argv) {
+                    engine.setTerminationHandler(epoch: epoch, nil)
+                    spawnFailed = true
+                }
+            case .stop(let epoch):
+                engine.stop(epoch: epoch)
+            case .clearTerminationHandler(let epoch):
+                engine.setTerminationHandler(epoch: epoch, nil)
+            case .armScheduler(let seconds, let epoch):
+                cancelExpiry()
+                expiryTimer = scheduler.schedule(after: seconds) { [unowned self] in
+                    self.handle(.schedulerExpired(epoch: epoch))
+                }
+            case .cancelScheduler:
+                cancelExpiry()
+            case .scheduleNotification(let seconds, let epoch):
+                if settings.notifyOnExpiry {
+                    notifier.scheduleEnd(after: seconds, epoch: epoch)
+                }
+            case .cancelNotification(let epoch):
+                notifier.cancelEnd(epoch: epoch)
+            case .fireEnded(let epoch):
+                onSessionEnded(epoch)
+            case .publishRemaining(let seconds):
+                onRemaining(seconds)
+            case .notifyAutoOff:
+                notifier.notifyAutoOff()
+                batteryArmed = false
+            }
+            if spawnFailed {
+                break
+            }
+        }
+        if spawnFailed {
+            onError()
+            return
+        }
+        commit(plan.nextState)
+    }
+
+    private func commit(_ next: AwakeState) {
+        state = next
+        updateTicker()
+        onStateChange(next)
+    }
+
+    private func updateTicker() {
+        if case .awakeUntil = state {
+            if ticker == nil {
+                ticker = scheduler.every(seconds: 1) { [unowned self] in
+                    self.handle(.tick)
+                }
+            }
+        } else {
+            ticker?.cancel()
+            ticker = nil
+        }
+    }
+
+    private func cancelExpiry() {
+        expiryTimer?.cancel()
+        expiryTimer = nil
+    }
+}

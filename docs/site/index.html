@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>NoDoze — a free menu-bar caffeinate for macOS</title>
+    <meta name="description" content="NoDoze keeps your Mac awake for a preset duration or indefinitely, by wrapping the native caffeinate command. Free, open-source, safe by construction." />
+    <link rel="icon" type="image/png" href="icon.png" />
+    <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+    <header class="hero">
+        <nav>
+            <span class="brand"><img src="icon.png" alt="" width="28" height="28" /> NoDoze</span>
+            <div class="nav-links">
+                <a href="https://github.com/alexnodeland/no-doze">GitHub</a>
+                <a href="https://github.com/alexnodeland/no-doze/blob/main/docs/rfcs/0001-nodoze.md">RFC</a>
+                <a href="https://github.com/alexnodeland/no-doze/releases/latest">Download</a>
+            </div>
+        </nav>
+
+        <div class="hero-inner">
+            <img class="hero-icon" src="icon.png" alt="NoDoze icon" width="120" height="120" />
+            <h1>Keep your Mac awake.<br />Honestly.</h1>
+            <p class="tagline">
+                A free, open-source macOS menu-bar app that keeps your Mac awake — for a preset
+                duration or indefinitely — by wrapping the native <code>caffeinate</code> command.
+                It never leaves a stray power assertion running, never drifts its countdown across
+                sleep, and never claims your Mac is awake when it isn't.
+            </p>
+
+            <div class="install">
+                <button id="copy" class="copy-cmd" aria-label="Copy install command">
+                    <code>brew install --cask no-doze</code>
+                    <span class="copy-hint" id="copy-hint">Copy</span>
+                </button>
+                <a class="btn-secondary" href="https://github.com/alexnodeland/no-doze/releases/latest">Direct download</a>
+            </div>
+            <p class="meta">macOS 26+ · Apple Silicon &amp; Intel · MIT licensed · 100% logic-coverage tested</p>
+        </div>
+    </header>
+
+    <section class="honesty">
+        <div class="callout">
+            <strong>One honest limitation, up front.</strong>
+            Like every <code>caffeinate</code>-based tool, NoDoze <em>cannot</em> keep a Mac awake with
+            the lid closed while on battery — macOS only allows that on AC power. NoDoze offers an
+            explicitly <strong>AC-only</strong> "keep awake with the lid closed" option, and is upfront
+            that it does nothing on battery. Everything else — idle-sleep prevention for the display and
+            system — works regardless of power source.
+        </div>
+    </section>
+
+    <main>
+        <section class="features">
+            <article>
+                <h3>☕️ Presets &amp; live countdown</h3>
+                <p>Stay awake indefinitely, or for 5 / 10 / 15 / 30 minutes, 1 / 2 / 4 hours, or a custom
+                   duration — with a live countdown and one-click <em>add time</em>.</p>
+            </article>
+            <article>
+                <h3>🛡️ Safe by construction</h3>
+                <p>Every <code>caffeinate</code> is spawned with <code>-w&nbsp;&lt;NoDoze's&nbsp;PID&gt;</code>,
+                   so if NoDoze ever crashes, macOS releases the assertion within ~2 seconds. No orphaned
+                   process keeping your Mac awake until reboot.</p>
+            </article>
+            <article>
+                <h3>⏱️ Correct across sleep</h3>
+                <p>The countdown is driven by a monotonic clock that survives system sleep and is immune
+                   to clock changes. On wake, NoDoze reconciles and respawns with the corrected time left.</p>
+            </article>
+            <article>
+                <h3>🔋 Low-battery auto-off</h3>
+                <p>Turns itself off when the battery gets low — with hysteresis, so it doesn't flap at the
+                   threshold.</p>
+            </article>
+            <article>
+                <h3>🖥️ Display control</h3>
+                <p>Keep the screen on (default), or allow the display to sleep while the system stays awake.</p>
+            </article>
+            <article>
+                <h3>🔗 Scriptable</h3>
+                <p>Drive it from Terminal, Shortcuts, or Raycast with <code>nodoze://</code> URLs:
+                   <code>start?minutes=30</code>, <code>start</code>, <code>stop</code>,
+                   <code>toggle</code>, <code>extend?minutes=15</code>.</p>
+            </article>
+        </section>
+
+        <section class="install-block">
+            <h2>Install</h2>
+            <div class="two-col">
+                <div>
+                    <h4>Homebrew (recommended)</h4>
+                    <pre><code>brew tap alexnodeland/tap
+brew install --cask no-doze</code></pre>
+                </div>
+                <div>
+                    <h4>Manual</h4>
+                    <ol>
+                        <li>Download <code>NoDoze-vX.Y.Z.zip</code> from <a href="https://github.com/alexnodeland/no-doze/releases/latest">Releases</a>.</li>
+                        <li>Drag <code>NoDoze.app</code> to <code>/Applications</code>.</li>
+                        <li>If unsigned: <code>xattr -cr /Applications/NoDoze.app</code>.</li>
+                    </ol>
+                </div>
+            </div>
+        </section>
+
+        <section class="urlscheme">
+            <h2>URL scheme</h2>
+            <pre><code>open "nodoze://start?minutes=30"   # Keep awake for 30 minutes
+open "nodoze://start"              # Keep awake indefinitely
+open "nodoze://extend?minutes=15"  # Add 15 minutes
+open "nodoze://stop"               # Stop
+open "nodoze://toggle"             # Toggle</code></pre>
+        </section>
+
+        <section class="built">
+            <h2>Built in the open</h2>
+            <p>NoDoze is specification-first: a thorough
+               <a href="https://github.com/alexnodeland/no-doze/blob/main/docs/rfcs/0001-nodoze.md">RFC</a>,
+               <a href="https://github.com/alexnodeland/no-doze/tree/main/docs/adr">15 ADRs</a>, and
+               <a href="https://github.com/alexnodeland/no-doze/tree/main/docs/acceptance">Gherkin acceptance scenarios</a>
+               that map 1:1 to tests. The logic layer carries a hard 100% region/line/function coverage gate
+               enforced in CI; impure I/O is isolated behind ports so the core stays pure and fully testable.</p>
+        </section>
+    </main>
+
+    <footer>
+        <p>MIT © alexnodeland · <a href="https://github.com/alexnodeland/no-doze">github.com/alexnodeland/no-doze</a></p>
+        <p class="fine">NoDoze wraps Apple's <code>caffeinate(8)</code>. Not affiliated with Apple.</p>
+    </footer>
+
+    <script src="script.js"></script>
+</body>
+</html>

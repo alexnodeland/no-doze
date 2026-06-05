@@ -1,0 +1,421 @@
+[
+  {
+    "topic": "feature-parity",
+    "summary": "Locating which array field fails to parse at scale.",
+    "findings": [
+      {
+        "claim": "Caffeinated lacks battery auto-off, allow-display-sleep, triggers, and a URL scheme.",
+        "detail": "Has cup toggle, timer plus notifications, custom duration, global hotkey, Dark Mode, accent plus graphite, launch-at-login, deactivate-on-unplug, Shortcuts control, allow-screensaver, fails lid-closed.",
+        "confidence": "high",
+        "sources": [
+          "https://caffeinated.app/",
+          "https://apps.apple.com/us/app/caffeinated-anti-sleep-app/id1362171212?mt=12"
+        ]
+      },
+      {
+        "claim": "KeepingYouAwake is the baseline analog.",
+        "detail": "caffeinate wrapper, presets 5 10 15 30 min plus 1 hr, indefinite, auto-off on low battery and Low Power Mode, activate-on-external-display, deactivate-on-user-switch, allow-display-sleep, keepingyouawake URL scheme.",
+        "confidence": "high",
+        "sources": [
+          "https://keepingyouawake.app/",
+          "https://github.com/newmarcel/KeepingYouAwake/issues/138"
+        ]
+      },
+      {
+        "claim": "Amphetamine is the feature ceiling.",
+        "detail": "Sessions indefinite for-a-time or until-a-time; Triggers app-running or frontmost, Wi-Fi, battery threshold, external display, USB Bluetooth, CPU; allow-display-sleep-while-awake; clamshell; custom icons and sounds; fully free.",
+        "confidence": "high",
+        "sources": [
+          "https://apps.apple.com/us/app/amphetamine/id937984704?mt=12"
+        ]
+      },
+      {
+        "claim": "Allow-display-sleep maps to a caffeinate flag; full or empty cup icon is universal.",
+        "detail": "Full keep-awake equals caffeinate dim flags optionally s AC-only; allow-display-sleep asserts only i. Lungo and KYA add URL scripting; Owly adds Display-Only mode; CaffeineMate adds a live countdown.",
+        "confidence": "high",
+        "sources": [
+          "https://sindresorhus.com/lungo",
+          "https://github.com/eddmann/CaffeineMate"
+        ]
+      }
+    ],
+    "recommendations": [
+      "v1: toggle, presets 5/10/15/30 min + 1/2/4 hr, custom, indefinite, allow-display-sleep, launch-at-login (SMAppService), low-battery auto-off, countdown, notification. v2: triggers, user-switch deactivate, URL scheme, hotkey; defer clamshell."
+    ],
+    "risks": [
+      "caffeinate -s is AC-only; clamshell not via plain caffeinate; hotkeys need Accessibility so isolate and exclude from the coverage gate; pin SMAppService for URL scheme and login item."
+    ]
+  },
+  {
+    "topic": "engine-robustness",
+    "findings": [
+      {
+        "claim": "The orphaned-process risk is REAL and confirmed empirically: a spawned caffeinate child survives parent SIGKILL and is reparented to launchd (PPID 1), keeping the Mac awake indefinitely.",
+        "detail": "Test: a shell spawned `caffeinate -i -t 300 &` (PID 32395, PPID 32370), then the parent was `kill -9`'d (simulating app crash/force-quit). After the parent died, `ps -p 32395` showed PID 32395 now had PPID=1 (launchd) and was still running `caffeinate -i -t 300`. Without a guard, the assertion outlives the app. This is the central robustness problem to solve. Mitigation must be the `-w <appPID>` flag (see next finding) PLUS terminationHandler-driven UI sync.",
+        "confidence": "high",
+        "sources": [
+          "empirical test on macOS 26.5 (Darwin 25.5.0): ps -p <pid> -o pid,ppid,command after kill -9 of parent showed PPID became 1"
+        ]
+      },
+      {
+        "claim": "`caffeinate -w <pid>` works WITHOUT a utility argument, does not block when backgrounded, holds the assertion while the watched pid lives, and auto-releases + exits the instant the watched pid dies. This is the crash-safety net.",
+        "detail": "Test 4: `caffeinate -d -i -w <appPID> &` held a PreventUserIdleSystemSleep/DisplaySleep assertion; `pmset -g assertions` showed `Details: caffeinate asserting on behalf of Process ID <appPID>`. On `kill -9 <appPID>`, caffeinate auto-exited within ~2s with NO orphan. Caveat 1 (Test 3): if the watched pid does NOT exist at launch, caffeinate exits IMMEDIATELY (no assertion) \u2014 so always pass a live PID (our own running app's PID via ProcessInfo.processInfo.processIdentifier). Caveat 2: there is an inherent TOCTOU window if the app dies between fork and exec of caffeinate, but in practice we spawn while alive so this is negligible. The man page is terse/misleading here: it documents -w only as 'Waits for the process... assertion released when it exits' and says it's 'ignored when used with utility option' \u2014 it does NOT mention it works standalone, which the test confirms it does.",
+        "confidence": "high",
+        "sources": [
+          "man caffeinate (CAFFEINATE(8), Darwin Nov 9 2012)",
+          "empirical test: pmset -g assertions showed 'caffeinate asserting on behalf of Process ID <pid>'; caffeinate exited on watched-pid death and on nonexistent-pid launch"
+        ]
+      },
+      {
+        "claim": "`-w` and `-t` combine as a logical OR: caffeinate exits when EITHER the timeout fires OR the watched pid dies, whichever comes first. The man page's claim that '-t is not used when a utility is invoked' does NOT apply to -w.",
+        "detail": "Test 5: `caffeinate -i -t 3 -w <appPID>` with the app alive for 120s \u2014 caffeinate exited at ~3s (timeout honored), proving -t is respected even alongside -w. Combined with Finding above (-w releases on app death), this gives the ideal: a timed run that ALSO collapses instantly if the app crashes. This is exactly what KeepingYouAwake ships: it always appends `-w <ownPID>` and conditionally appends `-t <seconds>` only for non-indefinite durations.",
+        "confidence": "high",
+        "sources": [
+          "man caffeinate",
+          "empirical test: caffeinate -i -t 3 -w <livePid> exited at ~3s not 120s",
+          "KeepingYouAwake KYASleepWakeTimer.m"
+        ]
+      },
+      {
+        "claim": "KeepingYouAwake (the canonical open-source caffeinate wrapper) uses the exact recommended pattern: NSTask -> /usr/bin/caffeinate with args [-i | -di], optional [-t N], and always [-w ownAppPID], plus a terminationHandler.",
+        "detail": "From KYASleepWakeTimer.m (current main branch): builds args = `-i` (allow display sleep) or `-di` (also prevent display sleep) based on a user default; appends `-t %.f` only when timeInterval != indefinite; ALWAYS appends `-w %i` with `NSProcessInfo.processInfo.processIdentifier`; launches via `[NSTask launchedTaskWithLaunchPath:@\"/usr/bin/caffeinate\" arguments:...]`; sets `caffeinateTask.terminationHandler` to sync UI when caffeinate exits (timer fired or crash); stops early via setting terminationHandler=nil then `[caffeinateTask terminate]` (SIGTERM). NSTask == Swift Foundation.Process, so this maps 1:1 to Process. Note their flag semantics: the user-facing toggle is 'allow display to sleep' (default -i keeps system awake but lets display dim; -di additionally keeps display lit).",
+        "confidence": "high",
+        "sources": [
+          "https://github.com/newmarcel/KeepingYouAwake",
+          "gh api repos/newmarcel/KeepingYouAwake/contents/Packages/KYASleepWakeTimer/Sources/KYASleepWakeTimer/KYASleepWakeTimer.m (lines 95-140)"
+        ]
+      },
+      {
+        "claim": "caffeinate exits cleanly on SIGTERM, so Foundation Process.terminate() (which sends SIGTERM) reliably stops the engine and releases the assertion. No SIGKILL needed for normal stop.",
+        "detail": "Test 8: `caffeinate -i &` then `kill -TERM <pid>` \u2014 caffeinate exited within ~0.5s. This means the 'stop' / 'extend by replacing' paths can use Process.terminate() and trust the assertion drops promptly. Always set terminationHandler=nil before terminate() to avoid the handler firing a redundant UI update (KeepingYouAwake does exactly this).",
+        "confidence": "high",
+        "sources": [
+          "empirical test: kill -TERM <caffeinate pid> -> process exited",
+          "KeepingYouAwake KYASleepWakeTimer.m terminateCaffeinateTask"
+        ]
+      },
+      {
+        "claim": "Flag semantics for 'keep my Mac fully awake': default to `-d -i` (prevent display sleep + prevent system idle sleep). Expose -d (display) as the main toggle. -s, -m are niche and battery/edge-case-limited.",
+        "detail": "From man caffeinate + IOKit headers: `-i`=PreventUserIdleSystemSleep (system stays awake, but DISPLAY MAY DIM/SLEEP and the system 'may still sleep for lid close, low battery'). `-d`=PreventUserIdleDisplaySleep (keeps display on; while display is prevented from dimming the system cannot idle-sleep either). `-m`=PreventDiskIdle (niche; audio/video apps; costs battery; does NOT prevent system sleep on its own). `-s`=PreventSystemSleep but 'valid only when system is running on AC power' \u2014 Test 7 confirmed: on battery the PreventSystemSleep assertion is created but shows level 0 (inactive). `-u`=DeclareUserActivity: turns the display ON if off and prevents display idle sleep; default 5s timeout if no -t \u2014 only useful for momentary 'wake the screen' actions, NOT for hold-awake. RECOMMENDED DEFAULT: `-d -i` for 'fully awake (screen on)'; offer a 'allow display to sleep' toggle that drops to `-i` only. Do NOT use -s by default (AC-only, surprising on battery). -m as an advanced/off-by-default toggle.",
+        "confidence": "high",
+        "sources": [
+          "man caffeinate (CAFFEINATE(8))",
+          "IOKit IOPMLib.h: kIOPMAssertPreventUserIdleSystemSleep ('system may still sleep for lid close, Apple menu, low battery'), kIOPMAssertPreventUserIdleDisplaySleep, kIOPMAssertPreventDiskIdle",
+          "Test 7: pmset -g assertions showed PreventSystemSleep level 0 on battery"
+        ]
+      },
+      {
+        "claim": "Closed-lid / clamshell: caffeinate (and IOKit assertions, and even `pmset disablesleep`) CANNOT keep a closed-lid MacBook awake on Apple Silicon (Ventura+). The only path is clamshell mode with an external display + power. This is a hard hardware limitation to document, not a bug.",
+        "detail": "IOPMLib.h explicitly states even with PreventUserIdleSystemSleep 'the system may still sleep for lid close, Apple menu, low battery, or other sleep reasons.' On Apple Silicon since macOS Ventura, lid-close triggers a hardware (magnet-sensed) sleep that no software assertion bypasses; the supported workaround is connecting an external monitor/keyboard/mouse to enter clamshell mode. KeepingYouAwake similarly 'will only prevent sleep on desktop Macs and portable Macs with an open lid.' Awake should surface a clear note: 'Closing the lid still sleeps your Mac unless an external display is attached (clamshell mode).'",
+        "confidence": "high",
+        "sources": [
+          "IOKit IOPMLib.h kIOPMAssertPreventUserIdleSystemSleep discussion ('may still sleep for lid close')",
+          "https://www.macworld.com/article/673295/",
+          "KeepingYouAwake README behavior"
+        ]
+      },
+      {
+        "claim": "IOKit alternative (IOPMAssertionCreateWithName) is viable and is INHERENTLY orphan-proof \u2014 assertions are automatically released when the creating process exits or crashes \u2014 but the user explicitly wants to wrap caffeinate, so IOKit is the 'alternative considered' ADR, not the chosen engine.",
+        "detail": "Signature from local SDK IOPMLib.h: `IOReturn IOPMAssertionCreateWithName(CFStringRef AssertionType, IOPMAssertionLevel AssertionLevel, CFStringRef AssertionName, IOPMAssertionID *AssertionID)` (10.6+); released via `IOReturn IOPMAssertionRelease(IOPMAssertionID)` (10.7+). Types: kIOPMAssertionTypePreventUserIdleDisplaySleep, ...PreventUserIdleSystemSleep, ...PreventSystemSleep (CFSTR PreventSystemSleep), ...NoIdleSleepAssertion. Level constants kIOPMAssertionLevelOn=255 / Off=0. PROS vs caffeinate: no subprocess => no orphan risk (assertions die with the process automatically \u2014 same effect as -w but free), no fork/exec overhead, direct IOPMAssertionID handle, can change level live. CONS: more C-bridging/CoreFoundation memory management to unit-test, must hand-manage release on all exit paths, and it diverges from the explicit 'wrap caffeinate' goal. KeepingYouAwake itself chose to wrap caffeinate (NSTask) rather than call IOKit directly \u2014 strong precedent. RECOMMENDATION: caffeinate is the engine; document IOKit in an ADR as 'considered, rejected to honor the wrap-caffeinate goal and minimize C bridging, accepting that -w gives us equivalent crash-safety.'",
+        "confidence": "high",
+        "sources": [
+          "IOKit IOPMLib.h (SDK MacOSX.sdk): IOPMAssertionCreateWithName lines 776-781, IOPMAssertionRelease lines 662-663, type defines lines 1000-1030, level enum kIOPMAssertionLevelOn=255",
+          "https://developer.apple.com/documentation/iokit/1557134-iopmassertioncreatewithname",
+          "https://opensource.apple.com/source/PowerManagement/ (assertions released when process exits)",
+          "https://github.com/newmarcel/KeepingYouAwake (chose caffeinate over IOKit)"
+        ]
+      },
+      {
+        "claim": "Real-world orphan evidence: at investigation start the machine already had multiple stale `caffeinate ... asserting forever` processes parented under various pids, demonstrating that naive wrappers leak assertions in the wild.",
+        "detail": "pmset -g assertions and ps showed pre-existing caffeinate processes (e.g. pid 85676 'caffeinate' running 10+ min 'asserting forever', plus several `caffeinate -i -t 300`). This is precisely the failure mode -w prevents. Awake should also defensively kill any existing tracked caffeinate child before spawning a new one (idempotent start) and on app launch reconcile state.",
+        "confidence": "medium",
+        "sources": [
+          "empirical: pmset -g assertions and ps -axo pid,ppid,command on the test machine"
+        ]
+      }
+    ],
+    "summary": "caffeinate is the right engine to wrap, and the robust pattern is empirically proven on this exact target (macOS 26.5). The orphan risk is real: a spawned caffeinate survives a force-quit/crash and reparents to launchd (PPID 1), keeping the Mac awake forever. The fix is to ALWAYS pass `-w <ourAppPID>` (confirmed: it works without a utility, doesn't block when backgrounded, holds the assertion while we live, and auto-exits the instant our PID dies \u2014 a free crash-safety net), and to combine it with `-t <seconds>` for timed runs (confirmed: -w and -t are an OR \u2014 caffeinate exits on whichever fires first). The canonical open-source wrapper KeepingYouAwake ships this exact pattern (NSTask -> /usr/bin/caffeinate, args [-i|-di] + optional [-t N] + always [-w ownPID] + terminationHandler), so it is battle-tested. IOKit (IOPMAssertionCreateWithName) is a viable, orphan-proof alternative documented as a rejected ADR; caffeinate honors the explicit wrap-caffeinate goal while -w gives equivalent crash safety.",
+    "recommendations": [
+      "Engine flags: default to `caffeinate -d -i -w <ownPID>` for 'keep my Mac fully awake (screen on)'. Always append `-w <ProcessInfo.processInfo.processIdentifier>` as the non-negotiable crash-safety net. Append `-t <seconds>` only for timed durations; omit it for 'indefinite'. Drop `-d` (use just `-i`) when the user enables an 'allow display to sleep' toggle.",
+      "Hybrid timer model (recommended): pass BOTH `-t <seconds>` (so caffeinate self-terminates even if our in-app Timer is suspended/app is asleep) AND run our own Swift Timer/Task to update the menu-bar countdown UI and fire the 'done' state. Treat caffeinate as the source of truth via its terminationHandler; treat the Swift timer as UI-only. This is resilient: if the app is suspended, -t still ends the session at the kernel level.",
+      "Extend / add-time feature: implement as 'compute new total remaining, terminate the current caffeinate (Process.terminate, after nil-ing terminationHandler), and spawn a fresh `caffeinate -d -i -t <newTotal> -w <ownPID>`.' caffeinate has no live 'extend' IPC, so replace-the-process is the clean approach (confirmed SIGTERM stops it instantly and a new spawn re-asserts within ~1s). Keep a single owned child at all times.",
+      "Define a mockable protocol so the engine is 100% unit-testable without ever launching caffeinate. Suggested shape: `protocol SleepProcess { var isRunning: Bool { get }; var terminationHandler: ((SleepProcess) -> Void)? { get set }; func run() throws; func terminate() }` and `protocol ProcessSpawner { func spawn(arguments: [String]) -> SleepProcess }`. The real spawner wraps Foundation.Process(launchPath:/usr/bin/caffeinate). A FakeSpawner records the exact argv (assert it equals e.g. ['-d','-i','-t','600','-w','<pid>']) and lets tests drive isRunning/terminationHandler synchronously. The engine itself (arg-building, state machine, timer math, extend logic) is pure and fully covered; the only thin untested seam is the real Process glue, which you isolate behind the spawner.",
+      "Architect the engine as: `AwakeEngine(spawner:, clock:, pidProvider:)` with pure methods `start(mode:duration:)`, `stop()`, `extend(by:)`, exposing observable state (idle / awakeIndefinite / awakeUntil(date)). Inject a Clock/DateProvider and pidProvider so timer math and the -w PID are deterministic in tests \u2014 this is what lets you hit 100% coverage for the CI gate. Exclude the @main App file and any AppKit/MenuBarExtra glue from the XCTest bundle (matches StatusBar's test.sh convention).",
+      "Idempotent + defensive lifecycle: on start(), if an owned child already exists, terminate it first (avoid double assertions). On app launch, since we cannot recover a previous child's handle, default to idle and rely on -w having already reaped any prior child when the old app instance died. Optionally surface a 'reset' that runs `pkill -f 'caffeinate.*-w <ourOldPid>'`-style cleanup only for our own signature \u2014 but -w should make leaked orphans impossible in normal operation.",
+      "Write an ADR 'Engine: caffeinate vs IOKit power assertions'. Record: chose caffeinate (honors wrap-caffeinate goal, zero C bridging, -w gives crash-safety equal to IOKit's auto-release-on-exit, matches KeepingYouAwake precedent). Considered IOKit IOPMAssertionCreateWithName/Release (orphan-proof by construction, no subprocess, can change level live) and rejected it for now. Keep the SleepProcess/ProcessSpawner protocol so an IOKit-backed engine could be swapped in later without touching the UI.",
+      "Document the closed-lid limitation prominently in the README/docs site: on Apple Silicon (Ventura+), closing the lid sleeps the Mac regardless of caffeinate/IOKit/pmset; only clamshell mode with an external display + power keeps it awake. Set expectations so users don't file 'Awake doesn't work with lid closed' bugs.",
+      "Default assertion choices in UI: primary toggle = 'Keep display awake' (on => -d, off => allow display to dim but keep system awake). Advanced/off-by-default toggles: 'Prevent disk idle' (-m) and note that -s (prevent system sleep, AC only) behaves as a no-op on battery (verified level 0), so prefer -i over -s for portability and avoid -s in the default set."
+    ],
+    "risks": [
+      "Orphaned caffeinate keeping the Mac awake forever after a crash/force-quit is the #1 risk \u2014 verified to reparent to launchd. MUST always pass `-w <ownPID>`; never spawn caffeinate without it. The pre-existing stale caffeinate processes found on the test machine prove naive wrappers leak in practice.",
+      "`-w` with a PID that is not alive at caffeinate launch causes caffeinate to exit IMMEDIATELY with no assertion (verified). Always read ProcessInfo.processInfo.processIdentifier at spawn time and ensure the app is alive. There is a tiny TOCTOU window between fork and exec where, if the app died, caffeinate would no-op \u2014 acceptable, but don't pass a cached/stale PID.",
+      "`-s` (PreventSystemSleep) is silently inert on battery (assertion created at level 0, verified). If exposed, the UI must say 'AC power only' or users on battery will think Awake is broken. Prefer -i which works on battery.",
+      "Closed-lid on Apple Silicon cannot be defeated by any software (caffeinate, IOKit, pmset disablesleep). If Awake implies 'always awake', closed-lid sleep will generate bug reports. Must document clamshell-mode requirement.",
+      "If you rely ONLY on an in-app Swift Timer to end timed sessions (no -t), an app suspension or main-thread stall could leave the Mac awake past the intended time. Always also pass -t so the kernel-level timeout is authoritative; treat the Swift timer as UI-only.",
+      "Double-assertion / leak on rapid start/extend if you spawn a new caffeinate without terminating the old one. Maintain exactly one owned child; nil the terminationHandler BEFORE calling terminate() to avoid a spurious 'session ended' UI callback (KeepingYouAwake does this explicitly).",
+      "Hardcoding /usr/bin/caffeinate is correct (it is a fixed system path) but the test suite must NOT actually launch it \u2014 gate all real-Process behavior behind the ProcessSpawner protocol or the 100%-coverage CI gate will be flaky/slow and CI may even keep the runner awake. Unit tests assert argv strings against a fake; reserve any real caffeinate invocation for an optional, separately-gated integration smoke test.",
+      "The man page is outdated/terse (dated 2012) and is misleading about -w (implies it only 'waits' and is 'ignored with a utility') \u2014 do not design from the man page alone; the standalone -w-holds-assertion behavior is only provable empirically (done here) and via the KeepingYouAwake precedent."
+    ]
+  },
+  {
+    "topic": "macos-apis",
+    "summary": "Verified on live macOS 26.5 / Swift 6.2. StatusBar implements the patterns Awake must match.",
+    "findings": [
+      {
+        "claim": "Launch-at-login: SMAppService.mainApp.register()/unregister() (macOS 13+; SMLoginItemSetEnabled deprecated). Status notRegistered=0/enabled=1/requiresApproval=2/notFound=3, only enabled=on.",
+        "detail": "SettingsWindow.swift:141-177: throwing->do/catch+revert; init status==.enabled onAppear, re-sync didBecomeActive. requiresApproval->openSystemSettingsLoginItems(); notFound=unsigned/ad-hoc outside /Applications. No entitlement; app-sandbox=false; respects LSUIElement.",
+        "confidence": "high",
+        "sources": [
+          "https://developer.apple.com/documentation/servicemanagement/smappservice",
+          "/Users/alexandernodeland/anodeland/projects/code/apps/StatusBar/Sources/SettingsWindow.swift"
+        ]
+      },
+      {
+        "claim": "MenuBarExtra(.window) for popover; (.menu) NSMenu doesn't live-update TimelineView. Right-click NSMenu via NSStatusItem KVC; countdown via TimelineView(.periodic) from a deadline Date; preferredColorScheme only on popover; pair cup.and.saucer.fill/cup.and.saucer.",
+        "detail": "StatusBarApp.swift:63-124,182: KVC key statusItem on NSApp.windows + .rightMouseDown monitor, clear menu in menuDidClose. TimelineView(.periodic(by:1)).monospacedDigit() compiles; sessionDeadline:Date? single source; throttle label; avoid moon.zzz ACTIVE; bolt=indefinite; menu-bar symbols auto-invert.",
+        "confidence": "high",
+        "sources": [
+          "https://developer.apple.com/documentation/swiftui/menubarextra",
+          "/Users/alexandernodeland/anodeland/projects/code/apps/StatusBar/Sources/StatusBarApp.swift"
+        ]
+      },
+      {
+        "claim": "URL scheme CFBundleURLTypes+application(_:open:)->pure AwakeRoute.parse+MainActor execute; notification UNTimeIntervalNotificationTrigger; caffeinate -d -i [-t s] via Process (-s AC-only, non-sandboxed required); swiftc CI + 100% gate.",
+        "detail": "Info.plist CFBundleURLName=studio.ournature.awake Schemes=[awake]; parse guards scheme==awake host start/stop/toggle minutes via URLComponents.queryItems, NO Process. UNTimeIntervalNotificationTrigger(N*60). caffeinate args=[-d,-i,-t,String(seconds)], stop=terminate(). ci.yml macos-26; 100% -profile-coverage-mapping+llvm-cov fail-under-100.",
+        "confidence": "high",
+        "sources": [
+          "https://developer.apple.com/documentation/usernotifications/untimeintervalnotificationtrigger",
+          "man caffeinate(8): /usr/bin/caffeinate"
+        ]
+      }
+    ],
+    "recommendations": [
+      "sessionDeadline:Date? single source; reuse StatusBar; lock bundle id studio.ournature.awake + cup.and.saucer/.fill; coarse menu-bar text, mm:ss in popover; 100% via llvm-cov fail-under-100."
+    ],
+    "risks": [
+      "Private NSStatusItem KVC key may change; caffeinate -s no-ops on battery; stay non-sandboxed (no App Store); throttle menu-bar ticks; cancel stale notifications; handle requiresApproval distinctly."
+    ]
+  },
+  {
+    "topic": "coverage-tooling",
+    "summary": "100% coverage enforcement for a raw-swiftc / xcrun-xctest project is fully achievable, and I verified the complete pipeline end-to-end locally on macOS 26.5 with Swift 6.2 (Apple Swift 6.2, target arm64-apple-macosx26.0) \u2014 not just from docs. The recipe: compile the logic module (the dylib under test) AND the test bundle with `-profile-generate -profile-coverage-mapping`, run the bundle via `xcrun xctest` with `LLVM_PROFILE_FILE` set to a `%p` pattern, then `xcrun llvm-profdata merge -sparse *.profraw -o awake.profdata`, and finally `xcrun llvm-cov export <dylib> -instr-profile=awake.profdata -ignore-filename-regex=... -summary-only` to get machine-readable per-file region/line/function percentages that a small Python gate checks against 100%. The @main app file and thin I/O shims (Process/SMAppService wrappers, SwiftUI views) are excluded from the coverage target \u2014 cleanest by simply NOT compiling them into the instrumented module, with `-ignore-filename-regex` as a belt-and-suspenders second layer. Critically, the linker auto-applies an ad-hoc (linker-signed) signature, so the instrumented xctest bundle runs with NO explicit codesign/entitlements step, which makes this trivially CI-portable. The macos-26 GitHub runner is GA and arm64-only, so the test binary arch matches llvm-cov's default \u2014 no `-arch` juggling needed for the test path.",
+    "findings": [
+      {
+        "claim": "The exact swiftc flags for coverage are -profile-generate -profile-coverage-mapping (NOT -enable-code-coverage, which is an SPM/xcodebuild flag, not a swiftc flag).",
+        "detail": "`swiftc -help-hidden` confirms verbatim: `-profile-generate  Generate instrumented code to collect execution counts` and `-profile-coverage-mapping  Generate coverage data for use with profiled execution counts`. There is NO `-enable-code-coverage` swiftc flag \u2014 that flag belongs to `swift test --enable-code-coverage` / xcodebuild and does not apply to a raw-swiftc build. Both flags must be passed when compiling the module under test AND when compiling/linking the test bundle (linking with -profile-generate pulls in the LLVM profiling runtime). I verified a clean build with these flags on Swift 6.2.",
+        "confidence": "high",
+        "sources": [
+          "https://llvm.org/docs/CommandGuide/llvm-cov.html",
+          "https://nycode-jn.medium.com/source-based-code-coverage-for-swift-step-by-step-3df3c44c28d9",
+          "local: swiftc -help-hidden on Apple Swift 6.2"
+        ]
+      },
+      {
+        "claim": "The full verified command pipeline produces honest per-file coverage from a swiftc-compiled xctest bundle.",
+        "detail": "Verified working sequence: (1) Build logic module as instrumented dylib: `swiftc -profile-generate -profile-coverage-mapping -enable-testing -emit-library -emit-module -module-name AwakeCore -o build/libAwakeCore.dylib Sources/Logic.swift ...` (NOTE: `-enable-testing` is REQUIRED for `@testable import` to compile, separate from the coverage flags). (2) Build test bundle: `swiftc -profile-generate -profile-coverage-mapping -module-name AwakeTests -I build -L build -lAwakeCore -I <PLATFORM>/Developer/usr/lib -F <PLATFORM>/Developer/Library/Frameworks -framework XCTest -L <PLATFORM>/Developer/usr/lib -lXCTestSwiftSupport -Xlinker -bundle -Xlinker -rpath -Xlinker <FRAMEWORKS> -Xlinker -rpath -Xlinker <usr/lib> -Xlinker -rpath -Xlinker @loader_path/../../../ -o build/AwakeTests.xctest/Contents/MacOS/AwakeTests Tests/*.swift`. (3) Run: `LLVM_PROFILE_FILE=build/awake-%p.profraw xcrun xctest build/AwakeTests.xctest` -> emits build/awake-<pid>.profraw. (4) `xcrun llvm-profdata merge -sparse build/*.profraw -o build/awake.profdata`. (5) `xcrun llvm-cov report build/libAwakeCore.dylib -instr-profile=build/awake.profdata`. The coverage MAP is embedded in the dylib (where logic lives), so llvm-cov is pointed at the dylib, not the test bundle.",
+        "confidence": "high",
+        "sources": [
+          "local end-to-end run on macOS 26.5, Swift 6.2, Xcode toolchain llvm-cov/llvm-profdata",
+          "https://nycode-jn.medium.com/source-based-code-coverage-for-swift-step-by-step-3df3c44c28d9"
+        ]
+      },
+      {
+        "claim": "Two gotchas surfaced during verification that the RFC must encode: -enable-testing is mandatory, and the XCTest Swift overlay needs an explicit -I path.",
+        "detail": "Without `-enable-testing` on the module build, `@testable import AwakeCore` fails with `module 'AwakeCore' was not compiled for testing`. Without `-I <PLATFORM>/Developer/usr/lib` (which contains `XCTest.swiftmodule`), the compiler falls back to the ObjC XCTest header and `XCTAssertEqual` etc. resolve to C function-like macros that 'are not supported' in Swift, breaking the build. The Swift XCTest overlay lives at `.../MacOSX.platform/Developer/usr/lib/XCTest.swiftmodule` and you must link `-lXCTestSwiftSupport` from the same dir. PLATFORM = `/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform`.",
+        "confidence": "high",
+        "sources": [
+          "local build errors reproduced and fixed during verification"
+        ]
+      },
+      {
+        "claim": "Scope coverage to logic files two ways; the cleanest is to NOT compile @main/shims/views into the instrumented module, with -ignore-filename-regex as a second guard.",
+        "detail": "The logic module (state machine, Preset enum, formatting, URL parsing, settings model) is compiled into the instrumented dylib; the @main App file, SwiftUI views, and thin Process/SMAppService shims are compiled ONLY into the un-instrumented release app binary (built separately with `swiftc -O` and NO coverage flags \u2014 I verified that path builds and runs cleanly). Files never compiled into the coverage target cannot appear in the report at all. As defense-in-depth, llvm-cov supports `-ignore-filename-regex=<PATTERN>`: 'Skip source code files with file paths that match the given regular expression.' Verified: a report with both Logic.swift (100%) and AppShim.swift (0%) showed TOTAL 84.62%; adding `-ignore-filename-regex='.*AppShim\\.swift'` dropped AppShim and reported 100.00% across regions/lines/functions for the logic layer only.",
+        "confidence": "high",
+        "sources": [
+          "local verification of -ignore-filename-regex output",
+          "https://llvm.org/docs/CommandGuide/llvm-cov.html"
+        ]
+      },
+      {
+        "claim": "The cleanest CI gate uses `llvm-cov export ... -summary-only` (default JSON) and a tiny script that fails if ANY included file is below 100% on region/line/function.",
+        "detail": "`xcrun llvm-cov export <dylib> -instr-profile=awake.profdata -ignore-filename-regex=... -summary-only` emits JSON (default format; keys: data, type, version). Per-file data is at `data[0].files[].summary.{regions,lines,functions}.percent`; totals at `data[0].totals`. I confirmed `-summary-only` is supported by export ('Export only summary information for each file...same information as llvm-cov report but in JSON/lcov'). A ~15-line Python gate iterates files, requires region>=100 AND line>=100 AND func>=100, prints OK/FAIL per file, and `sys.exit(1)` on any failure. Verified: with a deliberately uncovered helper, the report dropped to 73.33% region / 63.64% line and the gate printed FAIL and exited 1; with full coverage it printed PASSED and exited 0. RECOMMENDATION: gate on REGION coverage (stricter than line) \u2014 region coverage caught the uncovered `if x>100` branch that line coverage partially masked.",
+        "confidence": "high",
+        "sources": [
+          "local verification: export JSON structure + gate exit codes",
+          "https://llvm.org/docs/CommandGuide/llvm-cov.html"
+        ]
+      },
+      {
+        "claim": "No code signing, entitlements, or notarization is needed to run the instrumented xctest bundle \u2014 the linker emits an ad-hoc signature automatically.",
+        "detail": "`codesign -dv` on the freshly-linked test executable showed `flags=0x20002(adhoc,linker-signed) ... Signature=adhoc`. The bundle ran under `xcrun xctest` with exit 0 and produced a valid profraw with zero manual signing. This means the coverage job on CI needs NO secrets, NO keychain setup, NO provisioning profile \u2014 signing/notarization is only relevant to the RELEASE workflow (the universal binary), not the test/coverage workflow. This removes the single biggest CI risk for this requirement.",
+        "confidence": "high",
+        "sources": [
+          "local codesign -dv output on the linker-signed xctest bundle",
+          "https://github.com/orgs/community/discussions/175498"
+        ]
+      },
+      {
+        "claim": "The GitHub Actions macos-26 runner is generally available, arm64-only, and ships the Xcode toolchain (llvm-cov/llvm-profdata) \u2014 the pipeline works there unchanged.",
+        "detail": "macos-26 went GA on 2026-02-26 with labels `macos-26`, `macos-26-intel`, `macos-26-large`, `macos-26-xlarge`. The default `macos-26` image is arm64/Apple Silicon only (Intel requires the separate `macos-26-intel` label). `xcrun llvm-cov` / `xcrun llvm-profdata` resolve from the Xcode toolchain (locally `/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/`), present on the runner. Because the runner is arm64 and the test binary is arm64-thin, llvm-cov's architecture defaults match and NO `-arch` flag is needed for the coverage/test path. `-arch arm64` would only be needed if you pointed llvm-cov at the universal release binary; the recommendation is to keep coverage on the thin per-arch test dylib, never the lipo'd artifact.",
+        "confidence": "high",
+        "sources": [
+          "https://github.blog/changelog/2026-02-26-macos-26-is-now-generally-available-for-github-hosted-runners/",
+          "https://github.com/actions/runner-images/blob/main/images/macos/macos-26-arm64-Readme.md",
+          "https://llvm.org/docs/CommandGuide/llvm-cov.html"
+        ]
+      },
+      {
+        "claim": "Inherently hard-to-cover code must be architecturally isolated behind protocols so the 100% logic-layer target is honest, not gamed.",
+        "detail": "Categories that cannot/should not be counted: (a) @main App entry + MenuBarExtra/SwiftUI .glassEffect views (no headless event loop under xctest \u2014 these are the same class of file StatusBar already excludes from its test bundle, e.g. Carbon/AppleScript bridges); (b) Process spawning of /usr/bin/caffeinate (spawning a real process in a unit test is flaky/forbidden); (c) SMAppService.mainApp.register()/unregister() (mutates real login-item state); (d) GitHub Releases URLSession network calls. Standard pattern: define protocols (e.g. `CaffeinateRunning` with `start(args:)/stop()`, `LoginItemControlling` with `register()/unregister()/isEnabled`, `ReleaseChecking`) and inject them. The real conformers are thin shim files EXCLUDED from coverage; the state machine, preset->[caffeinate flags] mapping, duration/label formatting, awake:// URL parsing, and the @AppStorage-backed settings model are PURE and tested against mock conformers to 100%. The caffeinate flag-building logic (-d/-i/-m/-s/-u and `-t <seconds>` for presets vs. no -t for indefinite, plus `-w <pid>`) should be a pure function returning [String] args \u2014 fully coverable; only the actual Process.run() is in the excluded shim.",
+        "confidence": "high",
+        "sources": [
+          "task brief (StatusBar reference excludes @main + event-loop files from test bundle)",
+          "general source-based-coverage practice",
+          "local verification that shim files can be cleanly excluded"
+        ]
+      },
+      {
+        "claim": "Use LLVM_PROFILE_FILE with a %p (or %m) pattern to avoid clobbering when more than one test binary/process runs.",
+        "detail": "`LLVM_PROFILE_FILE=build/awake-%p.profraw` produced `build/awake-<pid>.profraw`. `%p` = process id (unique per xctest invocation), `%m` = binary signature (merge-on-the-fly across runs of the same binary). For a single test bundle `%p` is sufficient; `llvm-profdata merge -sparse build/*.profraw` then folds all raws into one .profdata. `-sparse` keeps the profdata small by omitting zero-count records. If the project ever grows multiple test bundles, the glob `build/*.profraw` already handles it.",
+        "confidence": "high",
+        "sources": [
+          "local verification of %p expansion and merge",
+          "https://llvm.org/docs/CommandGuide/llvm-cov.html"
+        ]
+      }
+    ],
+    "recommendations": [
+      "test.sh design (verified working): set PLATFORM=$(xcode-select -p)/Platforms/MacOSX.platform; FRAMEWORKS=$PLATFORM/Developer/Library/Frameworks; LIBDIR=$PLATFORM/Developer/usr/lib. Step 1 build instrumented logic dylib: swiftc -profile-generate -profile-coverage-mapping -enable-testing -emit-library -emit-module -module-name AwakeCore -o build/libAwakeCore.dylib Sources/Logic/*.swift (ONLY logic files \u2014 NOT main.swift, *View.swift, *Shim.swift). Step 2 build instrumented xctest bundle linking the dylib (see findings for full flag list, key extras: -I $LIBDIR, -lXCTestSwiftSupport, -Xlinker -bundle, three -rpath entries including @loader_path/../../../). Step 3: LLVM_PROFILE_FILE=build/cov/awake-%p.profraw xcrun xctest build/AwakeTests.xctest. Step 4: xcrun llvm-profdata merge -sparse build/cov/*.profraw -o build/cov/awake.profdata. Step 5: xcrun llvm-cov report build/libAwakeCore.dylib -instr-profile=build/cov/awake.profdata (human view) and xcrun llvm-cov export ... -summary-only > build/cov/cov.json (gate input).",
+      "just recipes: `test` runs ./test.sh; `coverage` runs test.sh then `python3 scripts/coverage-gate.py build/cov/cov.json`; `coverage-html` runs `xcrun llvm-cov show build/libAwakeCore.dylib -instr-profile=build/cov/awake.profdata -format=html -ignore-filename-regex='...' -output-dir=build/cov/html` for local inspection; `check` runs lint + format-check + coverage (this is the pre-push hook and the CI gate). Keep a Makefile mirror per the StatusBar standard, but make `just` the primary per the user's explicit request.",
+      "coverage-gate.py (verified, ~15 lines): load JSON, iterate data[0].files, FAIL unless summary.regions.percent, summary.lines.percent, AND summary.functions.percent are all >= 100.0; print per-file OK/FAIL; sys.exit(1) on any failure. Gate on REGION coverage as the primary metric (it caught a branch that line coverage masked in my test). Make the threshold a constant at the top so it is auditable.",
+      "Exclusion strategy: PRIMARY = only compile pure-logic files into libAwakeCore.dylib; put @main, SwiftUI views, and the Process/SMAppService/URLSession shims in a separate file set compiled only into the release app (swiftc -O, no coverage flags). SECONDARY = pass -ignore-filename-regex='(/Sources/(App|Views|Shims)/)' to both report and export so a stray instrumented file can never silently lower the number. Document the exact list of excluded files in the RFC so reviewers can see the honesty boundary.",
+      "Architect for testability up front: define protocols CaffeinateRunning, LoginItemControlling, ReleaseChecking and inject them; make caffeinateArgs(for: Preset) -> [String] a pure function (maps presets to -d -i -m -s -u and -t<seconds>, indefinite => no -t; optional -w<pid>) so the riskiest behavior is 100%-coverable without spawning a process. The state machine (idle <-> awake(preset) <-> awake(indefinite)) and awake:// URL parsing and the @AppStorage settings model are likewise pure and fully testable.",
+      "CI workflow: on macos-26 runner \u2014 `brew bundle` (swiftlint, swift-format, lefthook, just), `just lint`, `just format-check`, `just coverage` (this both runs tests AND enforces the 100% gate, failing the job on any sub-100% file), then `just build`. No signing secrets needed for the coverage job \u2014 ad-hoc linker signing is automatic. Reserve codesign+notarize for the v* release workflow only.",
+      "Pin reproducibility: the test build depends on the Xcode toolchain path; resolve it dynamically via `xcode-select -p` rather than hardcoding /Applications/Xcode.app, and use `xcrun` for llvm-profdata/llvm-cov so the toolchain-matched versions are used (mismatched llvm-profdata vs the compiler's profiling runtime can fail the merge)."
+    ],
+    "risks": [
+      "Profile-version mismatch: if llvm-profdata/llvm-cov come from a different toolchain than the swiftc that instrumented the binary, `llvm-profdata merge` errors with 'unsupported profile version'. Always invoke them via `xcrun` (which picks the active Xcode's toolchain) and never mix a standalone Homebrew llvm with Xcode's swiftc.",
+      "Forgetting -enable-testing: the coverage flags alone are not enough; without -enable-testing on the module build, @testable import fails. This is easy to drop because it is conceptually separate from coverage. Bake it into test.sh.",
+      "XCTest Swift overlay path: omitting -I $PLATFORM/Developer/usr/lib makes XCTAssert* resolve to unusable C macros ('function like macros not supported'). The build will fail confusingly. Hardcode the -I and -lXCTestSwiftSupport from that dir.",
+      "Wrong llvm-cov target: pointing llvm-cov at the .xctest executable instead of the instrumented dylib yields empty/wrong coverage because the coverage MAP is embedded where the logic compiled (the dylib). Point it at the dylib (or pass both with -object if test files also need coverage, but normally you do NOT count test files).",
+      "Coverage-gaming via line%: line coverage can read 100% while a branch is unexercised. I reproduced region=73% while a naive line view looked healthier. Gate on REGION (and functions), not just lines, or the '100%' is dishonest.",
+      "Universal binary + llvm-cov: never run the coverage report against the lipo'd universal release artifact without -arch \u2014 llvm-cov errors or silently picks a slice. Keep coverage on the thin arm64 test dylib produced in the test build; the universal binary is a release-only concern.",
+      "macos-26 is arm64-only on the default label. If the RFC ever wants Intel coverage too, it needs the separate macos-26-intel runner and a second instrumented build; do not assume one runner covers both arches for coverage. (The release lipo step is unaffected \u2014 cross-compilation handles x86_64.)",
+      "rpath fragility for the test bundle: the bundle must locate libAwakeCore.dylib at runtime. The verified `@loader_path/../../../` rpath assumes the dylib sits in build/ alongside the .xctest dir; if the directory layout changes, the bundle fails to load with a dyld error. Keep the layout fixed or set DYLD_LIBRARY_PATH in test.sh.",
+      "Excluding too much: it is tempting to exclude any file that is hard to test, which makes 100% meaningless. The RFC must explicitly list excluded files and justify each (only @main, views, and process/login/network shims) so the logic layer's 100% is credible.",
+      "swiftc warns 'The compilation directory to embed in the debug info. Coverage mapping is not supported yet' appears in -help for -coverage-prefix-map/-debug-prefix-map \u2014 do NOT rely on -coverage-prefix-map for path remapping; use -ignore-filename-regex on absolute paths instead, which is verified working."
+    ]
+  },
+  {
+    "topic": "just-and-ci",
+    "findings": [
+      {
+        "claim": "just is a command runner (not a build system) so no .PHONY is needed; recipes always run, dependencies use make-style `recipe: dep` syntax, and `just RECIPE` runs them.",
+        "detail": "Verified locally with just 1.46.0 (/opt/homebrew/bin/just). Dependency syntax from the manual: `test: build` runs `build` before `test`. Because just always re-runs recipes there is no .PHONY concept to maintain (the StatusBar Makefile's `.PHONY: build release test ...` line simply disappears). This is the central simplification vs the Makefile.",
+        "confidence": "high",
+        "sources": [
+          "https://just.systems/man/en/",
+          "https://github.com/casey/just/blob/master/README.md"
+        ]
+      },
+      {
+        "claim": "Idiomatic default recipe is a `default:` recipe whose body is `@just --list`, giving `just` (no args) a self-documenting recipe listing; doc-comments (`# ...` above a recipe) become the listing descriptions.",
+        "detail": "Verified: a justfile with `default:\\n    @just --list` makes bare `just` print the recipe list identical to `just --list`. The `#` line immediately above each recipe is shown as its description (e.g. `default   # Show available recipes`). just 1.46.0 also supports `set quiet := true` and the `[group('name')]` attribute to organize the listing. (There is also a `set fallback`/`default-list` style setting in newer docs, but the explicit `default:` recipe is the most portable and is what I verified.)",
+        "confidence": "high",
+        "sources": [
+          "https://just.systems/man/en/",
+          "https://github.com/casey/just/blob/master/README.md"
+        ]
+      },
+      {
+        "claim": "Recipe parameters with defaults (`recipe arg=\"x\":`), variadic args (`+ARGS`), and `{{arg}}` interpolation all work; combine with `set positional-arguments` to expose `$1/$@` inside shebang bodies.",
+        "detail": "Verified locally: `greet name=\"world\":` then `just greet Awake` printed `hello Awake`; bare `just greet` would print `hello world`. Manual examples: `test target tests=default:` and `backup +FILES:`. For passing raw args through to a script, `set positional-arguments` plus `\"$@\"` is idiomatic.",
+        "confidence": "high",
+        "sources": [
+          "https://just.systems/man/en/",
+          "https://github.com/casey/just/blob/master/README.md"
+        ]
+      },
+      {
+        "claim": "Multi-line bash must use a shebang recipe (`#!/usr/bin/env bash` as the first line) with `set -euo pipefail`; otherwise each line runs in its own shell. Set the default shell with `set shell := [\"bash\", \"-uc\"]`.",
+        "detail": "Manual: a shebang recipe runs its whole body as one script. Recommended header is `#!/usr/bin/env bash` + `set -euxo pipefail`. For one-liners, `@` at line start (or `@recipe:`) suppresses echoing the command. `set shell := [\"bash\", \"-uc\"]` controls the non-shebang line shell. This matters for the coverage recipe, which is inherently multi-line.",
+        "confidence": "high",
+        "sources": [
+          "https://just.systems/man/en/",
+          "https://github.com/casey/just/blob/master/README.md"
+        ]
+      },
+      {
+        "claim": "swiftc source-based code coverage works WITHOUT SwiftPM/Xcode, through the exact `xcrun xctest` bundle StatusBar uses, so a 100% coverage CI gate is fully achievable.",
+        "detail": "Verified end-to-end on this machine: compile the test bundle (Sources minus @main + Tests) with `-profile-generate -profile-coverage-mapping`; run it via `LLVM_PROFILE_FILE=\"$PWD/cov.profraw\" xcrun xctest bundle.xctest`; then `xcrun llvm-profdata merge -sparse cov.profraw -o cov.profdata` and `xcrun llvm-cov export <bundleExecutable> -instr-profile=cov.profdata -summary-only`. The bundle executable path is Contents/MacOS/<name> inside the .xctest. Report printed e.g. Calc.swift 66.67% / TOTAL 83.33%.",
+        "confidence": "high",
+        "sources": [
+          "https://nycode-jn.medium.com/source-based-code-coverage-for-swift-step-by-step-3df3c44c28d9"
+        ]
+      },
+      {
+        "claim": "The coverage gate must filter test files out of the denominator with `-ignore-filename-regex='Tests'`, otherwise test code inflates the number and 'production 100%' becomes meaningless.",
+        "detail": "Verified: same run reported 83.33% across ALL files but 66.67% for Sources-only after adding `-ignore-filename-regex='Tests'` (the CalcTests.swift 100% rows were excluded). Parse the JSON `.data[0].totals.lines.percent` and fail when < 100. Also exclude the @main app file and Carbon/AppleScript-bridge files from the bundle (StatusBar's test.sh already skips StatusBarApp.swift, HotkeyManager.swift, AppleScriptBridge.swift) \u2014 for Awake exclude the @main file; those excluded files therefore cannot count toward coverage and must be kept minimal/logic-free.",
+        "confidence": "high",
+        "sources": [
+          "https://nycode-jn.medium.com/source-based-code-coverage-for-swift-step-by-step-3df3c44c28d9"
+        ]
+      },
+      {
+        "claim": "extractions/setup-just@v4 and taiki-e/install-action@v2 both install just on macOS GitHub runners; either is faster and more cache-friendly than `brew install just`.",
+        "detail": "extractions/setup-just@v4 usage: `- uses: extractions/setup-just@v4` (optionally `with: just-version: '1.46.0'`, NPM semver). taiki-e/install-action lists `just` as natively supported on Linux/macOS/Windows: `- uses: taiki-e/install-action@v2 with: tool: just`. Both avoid a brew dependency-resolution step. However, the brew lint/format toolchain (swiftlint, swift-format, lefthook) still needs `brew bundle`, so adding `brew \"just\"` to the Brewfile keeps local setup one-command; in CI prefer the dedicated action so the just step isn't gated on the brew cache.",
+        "confidence": "high",
+        "sources": [
+          "https://github.com/extractions/setup-just",
+          "https://github.com/taiki-e/install-action",
+          "https://raw.githubusercontent.com/taiki-e/install-action/main/TOOLS.md"
+        ]
+      },
+      {
+        "claim": "StatusBar's current CI is a SINGLE `check` job on macos-26 running make lint/format-check/test/build sequentially, with a Homebrew cache keyed on Brewfile and a concurrency cancel-in-progress group.",
+        "detail": "From .github/workflows/ci.yml: one job `check` runs-on macos-26; caches ~/Library/Caches/Homebrew + /opt/homebrew/Cellar/{swiftlint,swift-format} with key `brew-${{ runner.os }}-${{ hashFiles('Brewfile') }}`; steps run `make lint`, `make format-check`, `make test`, `make build`; concurrency group `ci-${{ github.ref }}` cancel-in-progress true. Release workflow builds universal binary via build.sh --release and uploads <App>-<version>.zip + <App>-universal.zip.",
+        "confidence": "high",
+        "sources": [
+          "https://docs.github.com/en/actions/using-jobs/using-concurrency"
+        ]
+      },
+      {
+        "claim": "lefthook should call `just` recipes directly (pre-commit format+lint with stage_fixed, pre-push check incl. coverage), mirroring StatusBar's lefthook that calls make.",
+        "detail": "StatusBar's lefthook.yml: pre-commit runs `make format` (stage_fixed: true) + `make lint` globbed to *.swift; pre-push runs `make check`. Direct swap: `run: just fmt` / `just lint` / `just check`. Put the coverage gate inside `check` so pre-push enforces it locally before it ever hits CI.",
+        "confidence": "high",
+        "sources": [
+          "https://just.systems/man/en/"
+        ]
+      },
+      {
+        "claim": "GitHub Actions supports splitting into parallel jobs with `needs:` for ordering and `strategy.matrix` for fan-out; a `concurrency` group with `cancel-in-progress: true` cancels superseded runs.",
+        "detail": "cancel-in-progress true terminates any in-flight run sharing the concurrency group when a newer one queues. needs: establishes job ordering/dependencies; matrix fans a job across parameter values. For Awake, lint + format-check + test/coverage can run as independent parallel jobs (fast feedback) with build gated via `needs:` on them, OR kept as one sequential job to share the brew cache warm-up. Coverage does NOT need a separate job \u2014 it is a few extra llvm-cov lines appended to the existing test job.",
+        "confidence": "high",
+        "sources": [
+          "https://docs.github.com/en/actions/using-jobs/using-concurrency",
+          "https://docs.github.com/en/actions/use-cases-and-examples/building-and-testing/building-and-testing-swift"
+        ]
+      }
+    ],
+    "summary": "A justfile cleanly supersedes StatusBar's Makefile: just is a command runner with make-style dependency syntax but no .PHONY ceremony, a self-documenting `default: @just --list` recipe, parameter defaults/variadic args, and shebang recipes for the multi-line coverage logic \u2014 all verified locally with the installed just 1.46.0. I proved end-to-end on this exact macOS-26/swiftc toolchain that source-based coverage works WITHOUT SwiftPM/Xcode straight through the `xcrun xctest` bundle StatusBar already uses (`-profile-generate -profile-coverage-mapping` \u2192 `LLVM_PROFILE_FILE` \u2192 `llvm-profdata merge` \u2192 `llvm-cov export`), and that `-ignore-filename-regex='Tests'` is mandatory to drop test code from the denominator so a 100% production-coverage gate is meaningful. Recommendation: go just-only (delete the Makefile), add `brew \\\"just\\\"` to the Brewfile for one-command local setup, but install just in CI via the dedicated extractions/setup-just@v4 (or taiki-e/install-action) action so it isn't gated on the brew cache. Wire lefthook to `just fmt/lint/check`, fold the coverage gate into `check` (no separate CI job needed), and keep the macos-26 single-job-with-brew-cache shape, optionally fanning lint/format/test into parallel jobs with build gated by `needs:`. Coverage is the only hard part and it is solved; release-please is a cheap optional add but orthogonal to the tag-driven release.sh flow.",
+    "recommendations": [
+      "Go just-only: delete the Makefile and replace it with a justfile. just's no-.PHONY model and `@just --list` default recipe are strictly less ceremony than the Makefile's hand-rolled help/awk target. Keep build.sh and test.sh as-is (the justfile just calls them) so the pure-swiftc contract is untouched.",
+      "Recommended recipe set (mirrors + improves StatusBar's Makefile). Header + core:\n\nset shell := [\"bash\", \"-uc\"]\nset positional-arguments\n\n# Show available recipes\ndefault:\n    @just --list\n\n# Dev build (arm64, fast)\nbuild:\n    @./build.sh\n\n# Release build (universal binary + ZIP); pass a version like `just release v1.0.0`\nrelease version=\"\":\n    @./build.sh --release {{ if version != \"\" { \"--version \" + version } else { \"\" } }}\n\n# Run unit tests\ntest:\n    @./test.sh\n\n# Lint Sources/ and Tests/\nlint:\n    @swiftlint lint --strict Sources/ Tests/\n\n# Auto-format in place\nfmt:\n    @swift-format format --in-place --recursive Sources/ Tests/\n\n# Fail if formatting is needed\nfmt-check:\n    @swift-format lint --strict --recursive Sources/ Tests/\n\n# Build, open the app\ndev: build\n    @open ./build/Awake.app\n\n# Copy .app to /Applications\ninstall: build\n    @cp -R build/Awake.app /Applications/\n\n# Remove build artifacts\nclean:\n    @rm -rf build/ .build-tests/ .coverage/\n\n# Install tools + git hooks (one-time bootstrap)\nsetup:\n    @command -v just >/dev/null || brew install just\n    @brew bundle\n    @lefthook install\n    @echo \"Setup complete.\"\n\n# Full CI gate: lint + format + tests + 100% coverage\ncheck: lint fmt-check test coverage",
+      "Add the coverage recipe as a shebang recipe so the multi-line llvm pipeline is one bash script with a hard 100% gate (verified to work through xcrun xctest on this toolchain):\n\n# Enforce 100% line coverage on Sources/ (excludes Tests/ and @main app file)\ncoverage threshold=\"100\":\n    #!/usr/bin/env bash\n    set -euo pipefail\n    ./test.sh --coverage   # test.sh builds the bundle with -profile-generate -profile-coverage-mapping and runs xctest with LLVM_PROFILE_FILE\n    xcrun llvm-profdata merge -sparse .build-tests/cov.profraw -o .build-tests/cov.profdata\n    pct=$(xcrun llvm-cov export .build-tests/AwakeTests.xctest/Contents/MacOS/AwakeTests \\\n        -instr-profile=.build-tests/cov.profdata -summary-only -ignore-filename-regex='Tests' \\\n        | python3 -c \"import sys,json;print(json.load(sys.stdin)['data'][0]['totals']['lines']['percent'])\")\n    printf 'Line coverage: %.2f%% (threshold %s%%)\\n' \"$pct\" \"{{threshold}}\"\n    awk -v p=\"$pct\" -v t=\"{{threshold}}\" 'BEGIN{exit !(p+0 >= t+0)}' || { echo 'Coverage below threshold'; exit 1; }\n\nNOTE: extend test.sh to accept --coverage (add `-profile-generate -profile-coverage-mapping` to the swiftc invocation, set LLVM_PROFILE_FILE before `xcrun xctest`, and SKIP the `rm -rf .build-tests` cleanup so the profraw + bundle survive for llvm-cov). Keep the test bundle excluding the @main file (and any Carbon/AppleScript bridge) exactly as StatusBar does.",
+      "Brewfile: add `brew \"just\"` so `just setup` (or even a bare `brew bundle`) gives a one-command local bootstrap. Final Brewfile: swiftlint, swift-format, lefthook, just.",
+      "lefthook.yml wired to just (drop-in replacement for the make version):\n\npre-commit:\n  commands:\n    format:\n      glob: \"*.swift\"\n      run: just fmt\n      stage_fixed: true\n    lint:\n      glob: \"*.swift\"\n      run: just lint\n\npre-push:\n  commands:\n    check:\n      run: just check   # lint + fmt-check + test + 100% coverage, so failures are caught before CI",
+      "CI: install just via the dedicated action (not brew) so the just step is independent of the brew cache, then keep the rest brew-based. Single-job shape (recommended for cache locality on macos-26):\n\njobs:\n  check:\n    runs-on: macos-26\n    steps:\n      - uses: actions/checkout@v4\n      - uses: extractions/setup-just@v4\n        with: { just-version: '1.46.0' }\n      - name: Cache Homebrew\n        uses: actions/cache@v4\n        with:\n          path: |\n            ~/Library/Caches/Homebrew\n            /opt/homebrew/Cellar/swiftlint\n            /opt/homebrew/Cellar/swift-format\n          key: brew-${{ runner.os }}-${{ hashFiles('Brewfile') }}\n          restore-keys: brew-${{ runner.os }}-\n      - run: brew bundle\n      - run: just lint\n      - run: just fmt-check\n      - run: just test\n      - run: just coverage     # the 100% gate\n      - run: just build\n\nKeep the existing concurrency block (group ci-${{ github.ref }}, cancel-in-progress: true).",
+      "Optional parallel-job matrix variant for faster feedback (each job warms its own brew cache via the shared key): four jobs `lint`, `format`, `test` (runs just coverage), and `build` with `build: needs: [lint, format, test]`. Coverage stays inside the `test` job \u2014 do NOT make it a separate job; it is two extra llvm-cov lines and a separate job would re-run the whole compile+xctest. Prefer the single-job shape unless wall-clock matters; parallel jobs multiply the brew warm-up cost.",
+      "Release automation (optional, cheap): keep the tag-driven release.yml exactly as StatusBar has it (it already does universal lipo + codesign + notarize + GitHub Release + the stable <App>-universal.zip for the Homebrew cask). Layer release-please ONLY if you want auto-generated CHANGELOG + version-bump PRs from conventional commits: add a release-please workflow that, on merge to main, opens a release PR and on merge tags `v*` \u2014 which then triggers the existing release.yml. This is additive and does not change the build/sign/notarize path. If you adopt it, also add a commitlint/conventional-commits check (can be a `just commitlint` recipe invoked from a lefthook commit-msg hook)."
+    ],
+    "risks": [
+      "Coverage denominator pitfall: llvm-cov counts the test files themselves unless you pass `-ignore-filename-regex='Tests'`. Without it, 'production 100%' is fiction (verified: 83.33% all-files vs 66.67% Sources-only on the same run). The RFC must specify the ignore regex AND that the @main app file (and any Carbon/AppleScript-bridge files) are EXCLUDED from the test bundle \u2014 meaning any logic in those excluded files is invisible to coverage and can hide untested code. Keep AwakeApp.swift (@main) a thin shell; push all caffeinate/launch-at-login/update logic into separately-compiled, test-included files.",
+      "test.sh currently does `rm -rf .build-tests` at the end and rebuilds the bundle fresh each run. For coverage you must NOT delete the bundle/profraw before llvm-cov runs, and llvm-cov must point at the SAME executable that produced the profdata (architecture + build must match) or it errors with a hash mismatch. Gate the cleanup behind a non-coverage path.",
+      "100% coverage as a hard CI gate is brittle for a UI app: SwiftUI View bodies, @main, and AppKit/NSMenu glue are effectively untestable under `xcrun xctest` (no event loop). If those live in test-included files the gate will be unsatisfiable. Mitigation: architecturally isolate untestable surface into the excluded @main file, OR relax the gate to 100% of a designated 'core logic' file set (e.g. the caffeinate wrapper, timer/preset model, SMAppService wrapper, update checker), OR allow `// llvm-cov` region exclusions. The RFC should pick one explicitly rather than assert '100%' globally.",
+      "extractions/setup-just installs just but does NOT install swiftlint/swift-format/lefthook \u2014 those still require `brew bundle`. Do not assume the action replaces brew. Conversely, if you rely solely on `brew \"just\"` in CI, the just step becomes gated on a cold brew cache (slow). Use the action for just, brew for the rest.",
+      "just is not make: tools/IDE integrations and muscle memory assume `make`. Going just-only means contributors must have just installed before `just setup` can install just \u2014 the bootstrap is mildly circular. The setup recipe guards with `command -v just || brew install just`, but the very first invocation still needs just present. Document the one-liner `brew install just && just setup` in the README/CONTRIBUTING so newcomers aren't stuck.",
+      "Homebrew cache key on Brewfile hash: if you cache /opt/homebrew/Cellar/swiftlint and swift-format by path but Homebrew updates the formula version, the restored Cellar can mismatch the linked version and `brew bundle` may relink/upgrade, occasionally invalidating the cache. This is inherited from StatusBar's CI and is low-risk, but pinning tool versions in the Brewfile (`brew \"swiftlint\"` -> a versioned formula if available) makes coverage/lint results reproducible \u2014 important when a lint/format/coverage failure must be reproducible locally.",
+      "release-please expects conventional commits; if the repo's history/commits aren't conventional, the generated changelog/version bumps will be wrong or no-op. Only adopt it alongside a commit-msg lint hook, otherwise it adds noise. It is strictly optional and must not block the core tag->release.yml path."
+    ]
+  }
+]
