@@ -36,6 +36,7 @@ REQUIRED_FILES = {
     "TriggerCoordinator.swift",
     "TriggerPolicy.swift",
     "UpdateCheck.swift",
+    "UpdateSchedule.swift",
 }
 
 

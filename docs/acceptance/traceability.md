@@ -24,6 +24,7 @@ criteria ([RFC 0001 §7](../rfcs/0001-nodoze.md#7-acceptance-criteria)).
 | [update-check.feature](update-check.feature) | `UpdateCheckTests` | AC-14 |
 | [global-hotkey.feature](global-hotkey.feature) | `HotkeyTests` | v0.2 (ADR 0017) |
 | [triggers.feature](triggers.feature) | `TriggerPolicyTests`, `TriggerCoordinatorTests` | v0.2 (ADR 0016) |
+| [in-app-updates.feature](in-app-updates.feature) | `UpdateScheduleTests`, `UpdateCheckTests` | v0.3 (ADR 0018) |
 | (gate itself) | manifest pin in `test.sh` + `coverage-gate.py` | AC-15 |
 
 ## Test files and the logic they cover
@@ -44,3 +45,4 @@ criteria ([RFC 0001 §7](../rfcs/0001-nodoze.md#7-acceptance-criteria)).
 | `HotkeyTests.swift` | `Hotkey.swift` |
 | `TriggerPolicyTests.swift` | `TriggerPolicy.swift` |
 | `TriggerCoordinatorTests.swift` | `TriggerCoordinator.swift` |
+| `UpdateScheduleTests.swift` | `UpdateSchedule.swift` |

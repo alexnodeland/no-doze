@@ -60,9 +60,15 @@ enum LoginItemRawStatus: Equatable {
     case notFound
 }
 
-/// Checks GitHub Releases for updates. The only async port; never in coverage.
+/// Checks GitHub Releases for updates. Async; never in coverage.
 protocol ReleaseChecking: AnyObject {
     func fetchLatest() async throws -> GitHubRelease
+}
+
+/// Downloads an update zip, swaps the running app bundle, and relaunches. Async;
+/// never in coverage (see ADR 0018).
+protocol UpdateInstalling: AnyObject {
+    func downloadAndInstall(from urlString: String) async throws
 }
 
 /// A minimal GitHub Release used by the synchronous update decision (ADR 0009 logic).
@@ -103,4 +109,5 @@ protocol Notifying: AnyObject {
     func scheduleEnd(after seconds: Int, epoch: UInt64)
     func cancelEnd(epoch: UInt64)
     func notifyAutoOff()
+    func notifyUpdateAvailable(version: String)
 }

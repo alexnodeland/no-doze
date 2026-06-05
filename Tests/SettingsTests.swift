@@ -134,4 +134,27 @@ final class SettingsTests: XCTestCase {
         XCTAssertNil(Settings.decodeMode("timed:abc"))
         XCTAssertNil(Settings.decodeMode("timed:1:2"))
     }
+
+    // MARK: - v0.3 update settings
+
+    func testUpdateDefaults() {
+        let settings = Settings(store: FakeKeyValueStore())
+        XCTAssertFalse(settings.autoInstallUpdates)
+        XCTAssertNil(settings.lastUpdateCheck)
+    }
+
+    func testAutoInstallRoundTrip() {
+        let settings = Settings(store: FakeKeyValueStore())
+        settings.autoInstallUpdates = true
+        XCTAssertTrue(settings.autoInstallUpdates)
+    }
+
+    func testLastUpdateCheckRoundTrip() {
+        let settings = Settings(store: FakeKeyValueStore())
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        settings.lastUpdateCheck = date
+        XCTAssertEqual(settings.lastUpdateCheck?.timeIntervalSince1970, 1_700_000_000)
+        settings.lastUpdateCheck = nil
+        XCTAssertNil(settings.lastUpdateCheck)
+    }
 }

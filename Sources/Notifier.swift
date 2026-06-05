@@ -33,6 +33,14 @@ final class Notifier: Notifying {
         center.add(UNNotificationRequest(identifier: "nodoze.autooff", content: content, trigger: nil))
     }
 
+    func notifyUpdateAvailable(version: String) {
+        let content = UNMutableNotificationContent()
+        content.title = "NoDoze update available"
+        content.body = "Version \(version) is ready — open Settings to install."
+        content.sound = .default
+        center.add(UNNotificationRequest(identifier: "nodoze.update", content: content, trigger: nil))
+    }
+
     private func identifier(_ epoch: UInt64) -> String {
         "nodoze.end.\(epoch)"
     }

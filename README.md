@@ -36,7 +36,9 @@
 
 🔗 **Scriptable** — Drive it from Terminal, Shortcuts, Raycast, or anywhere with `nodoze://` URLs: `start?minutes=30`, `start` (indefinite), `stop`, `toggle`, `extend?minutes=15`.
 
-⚙️ **Native & tidy** — Launch at login, light/dark/system appearance, expiry notification, automatic update checks. Runs as a pure menu-bar agent with no Dock icon.
+⬆️ **In-app updates** — Checks daily, notifies you when a new version is out, and installs it with one click (**Update & Relaunch**) — no hunting the Releases page. Optional fully-automatic install.
+
+⚙️ **Native & tidy** — Launch at login, light/dark/system appearance, expiry notification. Runs as a pure menu-bar agent with no Dock icon.
 
 ## 📦 Install
 

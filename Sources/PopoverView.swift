@@ -17,11 +17,31 @@ struct PopoverView: View {
             } else {
                 idleSection
             }
+            if case .available(let version, _) = model.updateState {
+                updateBanner(version)
+            }
             Divider()
             footer
         }
         .padding(14)
         .frame(width: 300)
+    }
+
+    private func updateBanner(_ version: String) -> some View {
+        Button {
+            model.installLatestUpdate()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.down.circle.fill")
+                Text("Update to \(version)")
+                Spacer()
+                Text("Install").foregroundStyle(.secondary)
+            }
+            .font(.callout)
+        }
+        .buttonStyle(.plain)
+        .padding(8)
+        .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
     }
 
     private var header: some View {

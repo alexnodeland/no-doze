@@ -259,11 +259,19 @@ The release build (`build.sh`, `-O`, no coverage flags) compiles **all** files, 
 - **Advanced disk-idle flag** (`-m`) — opt-in in Settings ([ADR 0003](../adr/0003-assertion-flag-defaults.md)).
 - Wired the v1 loose ends: notification authorization on launch, restore-last-session / activate-on-launch, and the auto update check.
 
-### 6.4 Roadmap (still deferred)
+### 6.4 Shipped in v0.3
 
-Wi-Fi SSID & CPU-load triggers · fast-user-switch & screen-lock deactivation · `-u` "turn display on" · a hotkey-recorder + user-editable preset list · in-app Sparkle updates.
+- **In-app updates** — daily auto-checks + on launch, a notification when an update is
+  found, and a one-click **"Update & Relaunch"** that downloads, strips quarantine, swaps
+  the bundle, and relaunches (works for the ad-hoc build because the app is unsandboxed).
+  Opt-in "install automatically". Scheduling is the pure `UpdateSchedule.isCheckDue`;
+  the install is an excluded shim ([ADR 0018](../adr/0018-in-app-updates.md)).
 
-### 6.5 Honesty about `caffeinate` limitations
+### 6.5 Roadmap (still deferred)
+
+Wi-Fi SSID & CPU-load triggers · fast-user-switch & screen-lock deactivation · `-u` "turn display on" · a hotkey-recorder + user-editable preset list · **Sparkle** signed/background updates (once notarization secrets exist).
+
+### 6.6 Honesty about `caffeinate` limitations
 
 The README headline is **"NoDoze — a free menu-bar caffeinate"**, *not* "fully-featured Caffeinated alternative", until hotkey + triggers land. The **lid-closed-on-battery limitation is stated in the first paragraph** of the README and on the docs site: with the lid closed on battery, no `caffeinate` flag can keep the Mac awake; the AC-only `-s` toggle is the honest best-effort. ([ADR 0015](../adr/0015-honest-caffeinated-parity-framing.md))
 
@@ -411,6 +419,7 @@ Coverage is enforced by instrumenting **only the logic files** into `libNoDozeCo
 | [0015](../adr/0015-honest-caffeinated-parity-framing.md) | Honest Caffeinated-parity scope & framing |
 | [0016](../adr/0016-trigger-coordinator-model.md) | Automatic triggers via a pure TriggerCoordinator (v0.2) |
 | [0017](../adr/0017-global-hotkey.md) | Global toggle hotkey via Carbon, with a pure Hotkey value (v0.2) |
+| [0018](../adr/0018-in-app-updates.md) | In-app updates: detect, notify, assisted self-install (v0.3) |
 
 ---
 

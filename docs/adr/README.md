@@ -28,3 +28,4 @@ Consequences.
 | [0015](0015-honest-caffeinated-parity-framing.md) | Honest Caffeinated-parity scope & framing | Accepted |
 | [0016](0016-trigger-coordinator-model.md) | Automatic triggers via a pure TriggerCoordinator (v0.2) | Accepted |
 | [0017](0017-global-hotkey.md) | Global toggle hotkey via Carbon, with a pure Hotkey value (v0.2) | Accepted |
+| [0018](0018-in-app-updates.md) | In-app updates: detect, notify, assisted self-install (v0.3) | Accepted |

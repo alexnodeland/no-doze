@@ -37,6 +37,8 @@ final class Settings {
         static let triggerOnExternalDisplay = "triggerOnExternalDisplay"
         static let triggerApps = "triggerApps"
         static let lastSession = "lastSession"
+        static let autoInstallUpdates = "autoInstallUpdates"
+        static let lastUpdateCheck = "lastUpdateCheck"
     }
 
     var appearance: Appearance {
@@ -82,6 +84,20 @@ final class Settings {
     var autoCheckUpdates: Bool {
         get { store.bool(forKey: Key.autoCheckUpdates) ?? true }
         set { store.set(newValue, forKey: Key.autoCheckUpdates) }
+    }
+
+    var autoInstallUpdates: Bool {
+        get { store.bool(forKey: Key.autoInstallUpdates) ?? false }
+        set { store.set(newValue, forKey: Key.autoInstallUpdates) }
+    }
+
+    /// The timestamp of the last update check (nil if never checked).
+    var lastUpdateCheck: Date? {
+        get {
+            let epoch = store.integer(forKey: Key.lastUpdateCheck) ?? 0
+            return epoch == 0 ? nil : Date(timeIntervalSince1970: TimeInterval(epoch))
+        }
+        set { store.set(newValue.map { Int($0.timeIntervalSince1970) } ?? 0, forKey: Key.lastUpdateCheck) }
     }
 
     var globalHotkeyEnabled: Bool {

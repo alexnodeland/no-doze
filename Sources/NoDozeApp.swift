@@ -111,6 +111,8 @@ struct NoDozeApp: App {
             loginItem: LoginItem(),
             powerObserver: PowerObserver(),
             releaseChecker: ReleaseChecker(),
+            notifier: notifier,
+            installer: UpdateInstaller(),
             hotkeyManager: HotkeyManager(),
             appMonitor: AppMonitor(),
             displayMonitor: DisplayMonitor()

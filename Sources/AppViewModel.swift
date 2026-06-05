@@ -12,7 +12,7 @@ final class AppViewModel: ObservableObject {
     @Published private(set) var isActive = false
     @Published private(set) var isTimed = false
     @Published private(set) var remainingSeconds = 0
-    @Published var latestUpdate: UpdateCheck.UpdateInfo?
+    @Published private(set) var updateState: UpdatePhase = .idle
     @Published var launchAtLogin = false
     @Published var appearance: Appearance
 
@@ -21,6 +21,8 @@ final class AppViewModel: ObservableObject {
     private let loginItem: LoginItemControlling
     private let powerObserver: SystemPowerObserving
     private let releaseChecker: ReleaseChecking
+    private let notifier: Notifying
+    private let installer: UpdateInstalling
     private let hotkeyManager: HotkeyManager
     private let appMonitor: AppMonitor
     private let displayMonitor: DisplayMonitor
@@ -30,6 +32,7 @@ final class AppViewModel: ObservableObject {
     private var externalDisplayConnected = false
     private var currentDemand = false
     private var didPerformLaunch = false
+    private var updateTimer: Timer?
 
     init(
         controller: SessionController,
@@ -37,6 +40,8 @@ final class AppViewModel: ObservableObject {
         loginItem: LoginItemControlling,
         powerObserver: SystemPowerObserving,
         releaseChecker: ReleaseChecking,
+        notifier: Notifying,
+        installer: UpdateInstalling,
         hotkeyManager: HotkeyManager,
         appMonitor: AppMonitor,
         displayMonitor: DisplayMonitor
@@ -46,6 +51,8 @@ final class AppViewModel: ObservableObject {
         self.loginItem = loginItem
         self.powerObserver = powerObserver
         self.releaseChecker = releaseChecker
+        self.notifier = notifier
+        self.installer = installer
         self.hotkeyManager = hotkeyManager
         self.appMonitor = appMonitor
         self.displayMonitor = displayMonitor
@@ -89,8 +96,10 @@ final class AppViewModel: ObservableObject {
             triggers.manualActivated()
             controller.handle(.activate(mode))
         }
-        if settings.autoCheckUpdates {
-            checkForUpdates()
+
+        maybeAutoCheckForUpdates()
+        updateTimer = Timer.scheduledTimer(withTimeInterval: UpdateSchedule.dailyInterval, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.maybeAutoCheckForUpdates() }
         }
     }
 
@@ -230,12 +239,74 @@ final class AppViewModel: ObservableObject {
         }
     }
 
+    private var currentVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
+    }
+
+    /// Run an automatic check only if enabled and a check is due (daily).
+    func maybeAutoCheckForUpdates() {
+        guard settings.autoCheckUpdates,
+            UpdateSchedule.isCheckDue(lastCheck: settings.lastUpdateCheck, now: Date())
+        else {
+            return
+        }
+        checkForUpdates()
+    }
+
     func checkForUpdates() {
-        let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
+        updateState = .checking
+        settings.lastUpdateCheck = Date()
+        let current = currentVersion
         Task { [weak self] in
-            guard let self, let release = try? await self.releaseChecker.fetchLatest() else { return }
-            let info = UpdateCheck.pickUpdate(current: current, release: release)
-            await MainActor.run { self.latestUpdate = info }
+            guard let self else { return }
+            do {
+                let release = try await self.releaseChecker.fetchLatest()
+                let info = UpdateCheck.pickUpdate(current: current, release: release)
+                await MainActor.run { self.handleCheckResult(info) }
+            } catch {
+                await MainActor.run { self.updateState = .failed("Couldn’t reach GitHub.") }
+            }
         }
     }
+
+    private func handleCheckResult(_ info: UpdateCheck.UpdateInfo) {
+        guard info.isAvailable, let url = info.downloadURL else {
+            updateState = .upToDate
+            return
+        }
+        updateState = .available(version: info.version, url: url)
+        notifier.notifyUpdateAvailable(version: info.version)
+        if settings.autoInstallUpdates {
+            installUpdate(from: url)
+        }
+    }
+
+    /// Install the currently-available update (no-op if none).
+    func installLatestUpdate() {
+        if case .available(_, let url) = updateState {
+            installUpdate(from: url)
+        }
+    }
+
+    private func installUpdate(from url: String) {
+        updateState = .installing
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await self.installer.downloadAndInstall(from: url)
+            } catch {
+                await MainActor.run { self.updateState = .failed("Update download failed.") }
+            }
+        }
+    }
+}
+
+/// The update UI state (view-only; the decision logic is the covered UpdateCheck/UpdateSchedule).
+enum UpdatePhase: Equatable {
+    case idle
+    case checking
+    case upToDate
+    case available(version: String, url: String)
+    case installing
+    case failed(String)
 }

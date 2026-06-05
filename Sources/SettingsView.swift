@@ -16,6 +16,7 @@ struct SettingsView: View {
     @State private var notifyOnExpiry = true
     @State private var restoreLastSession = false
     @State private var autoCheckUpdates = true
+    @State private var autoInstallUpdates = false
     @State private var globalHotkeyEnabled = true
     @State private var triggerOnExternalDisplay = false
     @State private var triggerAppsText = ""
@@ -93,20 +94,44 @@ struct SettingsView: View {
             Section("Updates") {
                 Toggle("Check for updates automatically", isOn: $autoCheckUpdates)
                     .onChange(of: autoCheckUpdates) { model.settings.autoCheckUpdates = autoCheckUpdates }
+                Toggle("Download and install updates automatically", isOn: $autoInstallUpdates)
+                    .onChange(of: autoInstallUpdates) { model.settings.autoInstallUpdates = autoInstallUpdates }
                 HStack {
                     Button("Check Now") { model.checkForUpdates() }
+                        .disabled(model.updateState == .checking || model.updateState == .installing)
                     Spacer()
-                    if let update = model.latestUpdate {
-                        Text(update.isAvailable ? "Update available: \(update.version)" : "Up to date")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                    updateStatus
+                }
+                if case .available = model.updateState {
+                    Button {
+                        model.installLatestUpdate()
+                    } label: {
+                        Label("Update & Relaunch", systemImage: "arrow.down.circle.fill").frame(maxWidth: .infinity)
                     }
+                    .buttonStyle(.borderedProminent)
                 }
             }
         }
         .formStyle(.grouped)
-        .frame(width: 460, height: 480)
+        .frame(width: 460, height: 520)
         .onAppear(perform: loadFromSettings)
+    }
+
+    @ViewBuilder private var updateStatus: some View {
+        switch model.updateState {
+        case .idle:
+            EmptyView()
+        case .checking:
+            Text("Checking…").font(.caption).foregroundStyle(.secondary)
+        case .upToDate:
+            Text("Up to date").font(.caption).foregroundStyle(.secondary)
+        case .available(let version, _):
+            Text("Version \(version) available").font(.caption).foregroundStyle(.secondary)
+        case .installing:
+            Text("Downloading…").font(.caption).foregroundStyle(.secondary)
+        case .failed(let message):
+            Text(message).font(.caption).foregroundStyle(.red)
+        }
     }
 
     private func loadFromSettings() {
@@ -118,6 +143,7 @@ struct SettingsView: View {
         notifyOnExpiry = model.settings.notifyOnExpiry
         restoreLastSession = model.settings.restoreLastSession
         autoCheckUpdates = model.settings.autoCheckUpdates
+        autoInstallUpdates = model.settings.autoInstallUpdates
         globalHotkeyEnabled = model.settings.globalHotkeyEnabled
         triggerOnExternalDisplay = model.settings.triggerOnExternalDisplay
         triggerAppsText = model.settings.triggerApps.joined(separator: ", ")

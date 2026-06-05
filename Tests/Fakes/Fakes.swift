@@ -148,6 +148,7 @@ final class FakeNotifier: Notifying {
     private(set) var scheduledEpochs: [UInt64] = []
     private(set) var cancelled: [UInt64] = []
     private(set) var autoOffCount = 0
+    private(set) var updateVersions: [String] = []
 
     func scheduleEnd(after seconds: Int, epoch: UInt64) {
         scheduled[seconds] = epoch
@@ -160,6 +161,10 @@ final class FakeNotifier: Notifying {
 
     func notifyAutoOff() {
         autoOffCount += 1
+    }
+
+    func notifyUpdateAvailable(version: String) {
+        updateVersions.append(version)
     }
 }
 
