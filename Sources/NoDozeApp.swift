@@ -95,12 +95,14 @@ struct NoDozeApp: App {
 
     init() {
         let settings = Settings(store: UserDefaultsStore())
+        let notifier = Notifier()
+        notifier.requestAuthorization()
         let controller = SessionController(
             engine: CaffeinateEngine(),
             clock: SystemMonotonicClock(),
             scheduler: TimerScheduler(),
             pidProvider: SystemPIDProvider(),
-            notifier: Notifier(),
+            notifier: notifier,
             settings: settings
         )
         let viewModel = AppViewModel(
@@ -108,7 +110,10 @@ struct NoDozeApp: App {
             settings: settings,
             loginItem: LoginItem(),
             powerObserver: PowerObserver(),
-            releaseChecker: ReleaseChecker()
+            releaseChecker: ReleaseChecker(),
+            hotkeyManager: HotkeyManager(),
+            appMonitor: AppMonitor(),
+            displayMonitor: DisplayMonitor()
         )
         _model = StateObject(wrappedValue: viewModel)
     }
@@ -117,7 +122,10 @@ struct NoDozeApp: App {
         MenuBarExtra {
             PopoverView(model: model)
                 .preferredColorScheme(model.preferredColorScheme)
-                .onAppear { appDelegate.model = model }
+                .onAppear {
+                    appDelegate.model = model
+                    model.performLaunchActions()
+                }
         } label: {
             MenuBarLabelView(model: model)
         }

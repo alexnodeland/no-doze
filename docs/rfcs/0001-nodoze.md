@@ -252,11 +252,18 @@ The release build (`build.sh`, `-O`, no coverage flags) compiles **all** files, 
 - **Bare toggle / `nodoze://start` (no minutes)** → **Indefinite** (least surprising for a "keep awake" click).
 - **Default assertion set** → **`-d -i`** (screen-on). "Allow display sleep" is opt-in; `-s` is **never** a default (AC-only, inert on battery).
 
-### 6.3 v2 (roadmap)
+### 6.3 Shipped in v0.2
 
-Global hotkey · triggers (app-running / Wi-Fi SSID / CPU / external-display) · fast-user-switch & screen-lock deactivation · `-u` "turn display on" + `-m` disk-idle (Advanced) · in-app Sparkle updates · user-editable preset list.
+- **Global toggle hotkey** (⌃⌥D) — pure `Hotkey` + Carbon shim ([ADR 0017](../adr/0017-global-hotkey.md)).
+- **Automatic triggers** — keep awake while a watched app runs or an external display is connected, via a pure `TriggerPolicy` + `TriggerCoordinator` (manual-vs-trigger suppression) + `AppMonitor`/`DisplayMonitor` shims ([ADR 0016](../adr/0016-trigger-coordinator-model.md)).
+- **Advanced disk-idle flag** (`-m`) — opt-in in Settings ([ADR 0003](../adr/0003-assertion-flag-defaults.md)).
+- Wired the v1 loose ends: notification authorization on launch, restore-last-session / activate-on-launch, and the auto update check.
 
-### 6.4 Honesty about `caffeinate` limitations
+### 6.4 Roadmap (still deferred)
+
+Wi-Fi SSID & CPU-load triggers · fast-user-switch & screen-lock deactivation · `-u` "turn display on" · a hotkey-recorder + user-editable preset list · in-app Sparkle updates.
+
+### 6.5 Honesty about `caffeinate` limitations
 
 The README headline is **"NoDoze — a free menu-bar caffeinate"**, *not* "fully-featured Caffeinated alternative", until hotkey + triggers land. The **lid-closed-on-battery limitation is stated in the first paragraph** of the README and on the docs site: with the lid closed on battery, no `caffeinate` flag can keep the Mac awake; the AC-only `-s` toggle is the honest best-effort. ([ADR 0015](../adr/0015-honest-caffeinated-parity-framing.md))
 
@@ -402,6 +409,8 @@ Coverage is enforced by instrumenting **only the logic files** into `libNoDozeCo
 | [0013](../adr/0013-spawn-before-kill-handoff.md) | Spawn-before-kill handoff + start confirmation + debounce |
 | [0014](../adr/0014-battery-auto-off-hysteresis.md) | Battery auto-off uses hysteresis |
 | [0015](../adr/0015-honest-caffeinated-parity-framing.md) | Honest Caffeinated-parity scope & framing |
+| [0016](../adr/0016-trigger-coordinator-model.md) | Automatic triggers via a pure TriggerCoordinator (v0.2) |
+| [0017](../adr/0017-global-hotkey.md) | Global toggle hotkey via Carbon, with a pure Hotkey value (v0.2) |
 
 ---
 

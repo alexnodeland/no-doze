@@ -27,11 +27,16 @@ final class Settings {
         static let appearance = "appearance"
         static let allowDisplaySleep = "allowDisplaySleep"
         static let clamshellAC = "clamshellAC"
+        static let preventDiskIdle = "preventDiskIdle"
         static let lowBatteryThreshold = "lowBatteryThreshold"
         static let autoOffEnabled = "lowBatteryAutoOff"
         static let notifyOnExpiry = "notifyOnExpiry"
         static let restoreLastSession = "restoreLastSession"
         static let autoCheckUpdates = "autoCheckUpdates"
+        static let globalHotkeyEnabled = "globalHotkeyEnabled"
+        static let triggerOnExternalDisplay = "triggerOnExternalDisplay"
+        static let triggerApps = "triggerApps"
+        static let lastSession = "lastSession"
     }
 
     var appearance: Appearance {
@@ -47,6 +52,11 @@ final class Settings {
     var clamshellAC: Bool {
         get { store.bool(forKey: Key.clamshellAC) ?? false }
         set { store.set(newValue, forKey: Key.clamshellAC) }
+    }
+
+    var preventDiskIdle: Bool {
+        get { store.bool(forKey: Key.preventDiskIdle) ?? false }
+        set { store.set(newValue, forKey: Key.preventDiskIdle) }
     }
 
     var lowBatteryThreshold: Int {
@@ -74,9 +84,59 @@ final class Settings {
         set { store.set(newValue, forKey: Key.autoCheckUpdates) }
     }
 
+    var globalHotkeyEnabled: Bool {
+        get { store.bool(forKey: Key.globalHotkeyEnabled) ?? true }
+        set { store.set(newValue, forKey: Key.globalHotkeyEnabled) }
+    }
+
+    var triggerOnExternalDisplay: Bool {
+        get { store.bool(forKey: Key.triggerOnExternalDisplay) ?? false }
+        set { store.set(newValue, forKey: Key.triggerOnExternalDisplay) }
+    }
+
+    /// Bundle identifiers whose running state keeps the Mac awake (stored comma-joined).
+    var triggerApps: [String] {
+        get {
+            let raw = store.string(forKey: Key.triggerApps) ?? ""
+            if raw.isEmpty {
+                return []
+            }
+            return raw.split(separator: ",").map(String.init)
+        }
+        set { store.set(newValue.joined(separator: ","), forKey: Key.triggerApps) }
+    }
+
+    /// The most recent session, for restore-on-launch.
+    var lastSession: AwakeMode? {
+        get { Settings.decodeMode(store.string(forKey: Key.lastSession)) }
+        set { store.set(Settings.encodeMode(newValue), forKey: Key.lastSession) }
+    }
+
     /// The caffeinate assertion flags implied by the current settings.
     var assertionFlags: AssertionFlags {
-        AssertionFlags(preventDisplaySleep: !allowDisplaySleep, clamshellAC: clamshellAC)
+        AssertionFlags(preventDisplaySleep: !allowDisplaySleep, preventDiskIdle: preventDiskIdle, clamshellAC: clamshellAC)
+    }
+
+    static func encodeMode(_ mode: AwakeMode?) -> String {
+        switch mode {
+        case .none: return ""
+        case .indefinite: return "indefinite"
+        case .timed(let seconds): return "timed:\(seconds)"
+        }
+    }
+
+    static func decodeMode(_ raw: String?) -> AwakeMode? {
+        guard let raw, !raw.isEmpty else {
+            return nil
+        }
+        if raw == "indefinite" {
+            return .indefinite
+        }
+        let parts = raw.split(separator: ":")
+        guard parts.count == 2, parts[0] == "timed", let seconds = Int(parts[1]) else {
+            return nil
+        }
+        return .timed(seconds: seconds)
     }
 
     private func migrate() {

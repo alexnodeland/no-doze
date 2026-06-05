@@ -27,11 +27,14 @@ REQUIRED_FILES = {
     "CaffeinateArguments.swift",
     "Duration.swift",
     "DurationFormatter.swift",
+    "Hotkey.swift",
     "LoginItemStatus.swift",
     "Preset.swift",
     "SessionController.swift",
     "Settings.swift",
     "TransitionPlanner.swift",
+    "TriggerCoordinator.swift",
+    "TriggerPolicy.swift",
     "UpdateCheck.swift",
 }
 

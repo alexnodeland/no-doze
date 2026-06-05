@@ -26,3 +26,5 @@ Consequences.
 | [0013](0013-spawn-before-kill-handoff.md) | Spawn-before-kill handoff + start confirmation + debounce | Accepted |
 | [0014](0014-battery-auto-off-hysteresis.md) | Battery auto-off uses hysteresis | Accepted |
 | [0015](0015-honest-caffeinated-parity-framing.md) | Honest Caffeinated-parity scope & framing | Accepted |
+| [0016](0016-trigger-coordinator-model.md) | Automatic triggers via a pure TriggerCoordinator (v0.2) | Accepted |
+| [0017](0017-global-hotkey.md) | Global toggle hotkey via Carbon, with a pure Hotkey value (v0.2) | Accepted |

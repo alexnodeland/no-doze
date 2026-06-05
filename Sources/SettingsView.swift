@@ -10,11 +10,15 @@ struct SettingsView: View {
 
     @State private var allowDisplaySleep = false
     @State private var clamshellAC = false
+    @State private var preventDiskIdle = false
     @State private var autoOffEnabled = true
     @State private var lowBatteryThreshold = 20.0
     @State private var notifyOnExpiry = true
     @State private var restoreLastSession = false
     @State private var autoCheckUpdates = true
+    @State private var globalHotkeyEnabled = true
+    @State private var triggerOnExternalDisplay = false
+    @State private var triggerAppsText = ""
 
     var body: some View {
         Form {
@@ -24,6 +28,13 @@ struct SettingsView: View {
                     Text("Follow System").tag(Appearance.system)
                     Text("Light").tag(Appearance.light)
                     Text("Dark").tag(Appearance.dark)
+                }
+                Toggle(isOn: $globalHotkeyEnabled) {
+                    LabeledContent("Global toggle hotkey", value: model.hotkeyDisplay)
+                }
+                .onChange(of: globalHotkeyEnabled) {
+                    model.settings.globalHotkeyEnabled = globalHotkeyEnabled
+                    model.updateHotkeyRegistration()
                 }
             }
 
@@ -35,6 +46,28 @@ struct SettingsView: View {
                 Text("Lid-closed only works on AC power — macOS sleeps a closed lid on battery regardless.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                Toggle("Also keep disks from sleeping (advanced)", isOn: $preventDiskIdle)
+                    .onChange(of: preventDiskIdle) { model.settings.preventDiskIdle = preventDiskIdle }
+            }
+
+            Section("Automatic triggers") {
+                Toggle("Keep awake while an external display is connected", isOn: $triggerOnExternalDisplay)
+                    .onChange(of: triggerOnExternalDisplay) { model.settings.triggerOnExternalDisplay = triggerOnExternalDisplay }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Keep awake while these apps run")
+                    TextField("Bundle IDs, comma-separated", text: $triggerAppsText, axis: .vertical)
+                        .textFieldStyle(.roundedBorder)
+                        .onChange(of: triggerAppsText) {
+                            model.settings.triggerApps =
+                                triggerAppsText
+                                .split(separator: ",")
+                                .map { $0.trimmingCharacters(in: .whitespaces) }
+                                .filter { !$0.isEmpty }
+                        }
+                    Text("e.g. com.apple.FinalCut, us.zoom.xos")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             Section("Battery") {
@@ -79,10 +112,14 @@ struct SettingsView: View {
     private func loadFromSettings() {
         allowDisplaySleep = model.settings.allowDisplaySleep
         clamshellAC = model.settings.clamshellAC
+        preventDiskIdle = model.settings.preventDiskIdle
         autoOffEnabled = model.settings.autoOffEnabled
         lowBatteryThreshold = Double(model.settings.lowBatteryThreshold)
         notifyOnExpiry = model.settings.notifyOnExpiry
         restoreLastSession = model.settings.restoreLastSession
         autoCheckUpdates = model.settings.autoCheckUpdates
+        globalHotkeyEnabled = model.settings.globalHotkeyEnabled
+        triggerOnExternalDisplay = model.settings.triggerOnExternalDisplay
+        triggerAppsText = model.settings.triggerApps.joined(separator: ", ")
     }
 }

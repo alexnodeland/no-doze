@@ -72,4 +72,66 @@ final class SettingsTests: XCTestCase {
         _ = Settings(store: store)
         XCTAssertEqual(store.integer(forKey: "settingsVersion"), Settings.currentVersion)
     }
+
+    // MARK: - v0.2 additions
+
+    func testNewDefaults() {
+        let settings = Settings(store: FakeKeyValueStore())
+        XCTAssertFalse(settings.preventDiskIdle)
+        XCTAssertTrue(settings.globalHotkeyEnabled)
+        XCTAssertFalse(settings.triggerOnExternalDisplay)
+        XCTAssertEqual(settings.triggerApps, [])
+        XCTAssertNil(settings.lastSession)
+    }
+
+    func testNewSettersRoundTrip() {
+        let settings = Settings(store: FakeKeyValueStore())
+        settings.preventDiskIdle = true
+        settings.globalHotkeyEnabled = false
+        settings.triggerOnExternalDisplay = true
+        XCTAssertTrue(settings.preventDiskIdle)
+        XCTAssertFalse(settings.globalHotkeyEnabled)
+        XCTAssertTrue(settings.triggerOnExternalDisplay)
+    }
+
+    func testTriggerAppsRoundTrip() {
+        let settings = Settings(store: FakeKeyValueStore())
+        settings.triggerApps = ["com.apple.FinalCut", "com.zoom.xos"]
+        XCTAssertEqual(settings.triggerApps, ["com.apple.FinalCut", "com.zoom.xos"])
+        settings.triggerApps = []
+        XCTAssertEqual(settings.triggerApps, [])
+    }
+
+    func testLastSessionRoundTrip() {
+        let settings = Settings(store: FakeKeyValueStore())
+        settings.lastSession = .indefinite
+        XCTAssertEqual(settings.lastSession, .indefinite)
+        settings.lastSession = .timed(seconds: 1800)
+        XCTAssertEqual(settings.lastSession, .timed(seconds: 1800))
+        settings.lastSession = nil
+        XCTAssertNil(settings.lastSession)
+    }
+
+    func testAssertionFlagsWithDiskIdle() {
+        let settings = Settings(store: FakeKeyValueStore())
+        settings.preventDiskIdle = true
+        XCTAssertTrue(settings.assertionFlags.preventDiskIdle)
+    }
+
+    func testEncodeMode() {
+        XCTAssertEqual(Settings.encodeMode(nil), "")
+        XCTAssertEqual(Settings.encodeMode(.indefinite), "indefinite")
+        XCTAssertEqual(Settings.encodeMode(.timed(seconds: 600)), "timed:600")
+    }
+
+    func testDecodeMode() {
+        XCTAssertNil(Settings.decodeMode(nil))
+        XCTAssertNil(Settings.decodeMode(""))
+        XCTAssertEqual(Settings.decodeMode("indefinite"), .indefinite)
+        XCTAssertEqual(Settings.decodeMode("timed:1800"), .timed(seconds: 1800))
+        XCTAssertNil(Settings.decodeMode("garbage"))
+        XCTAssertNil(Settings.decodeMode("foo:1"))
+        XCTAssertNil(Settings.decodeMode("timed:abc"))
+        XCTAssertNil(Settings.decodeMode("timed:1:2"))
+    }
 }

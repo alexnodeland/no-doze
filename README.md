@@ -28,7 +28,11 @@
 
 🔋 **Low-battery auto-off** — Turns itself off when the battery gets low (with hysteresis so it doesn't flap at the threshold).
 
-🖥️ **Display control** — Keep the screen on (default) or allow the display to sleep while the system stays awake.
+🖥️ **Display control** — Keep the screen on (default) or allow the display to sleep while the system stays awake. Optionally keep disks spun up too.
+
+⌨️ **Global hotkey** — Toggle awake from anywhere with **⌃⌥D** (configurable on/off).
+
+🎬 **Automatic triggers** — Keep awake automatically while a chosen app is running (e.g. your editor or video call) or while an external display is connected. Manual control always wins.
 
 🔗 **Scriptable** — Drive it from Terminal, Shortcuts, Raycast, or anywhere with `nodoze://` URLs: `start?minutes=30`, `start` (indefinite), `stop`, `toggle`, `extend?minutes=15`.
 

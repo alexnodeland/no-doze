@@ -12,7 +12,14 @@ import Foundation
 /// explicitly AC-only "keep awake with lid closed" toggle (ADR 0003).
 struct AssertionFlags: Equatable {
     var preventDisplaySleep: Bool
+    var preventDiskIdle: Bool
     var clamshellAC: Bool
+
+    init(preventDisplaySleep: Bool, preventDiskIdle: Bool = false, clamshellAC: Bool) {
+        self.preventDisplaySleep = preventDisplaySleep
+        self.preventDiskIdle = preventDiskIdle
+        self.clamshellAC = clamshellAC
+    }
 
     /// Default: screen-on, system awake (`-d -i`).
     static let fullyAwake = AssertionFlags(preventDisplaySleep: true, clamshellAC: false)
@@ -28,6 +35,9 @@ func caffeinateArguments(flags: AssertionFlags, seconds: Int?, pid: Int32) -> [S
         args.append("-d")
     }
     args.append("-i")
+    if flags.preventDiskIdle {
+        args.append("-m")
+    }
     if flags.clamshellAC {
         args.append("-s")
     }

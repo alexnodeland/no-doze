@@ -43,6 +43,9 @@ LOGIC_FILES=(
     "Sources/UpdateCheck.swift"
     "Sources/BatteryPolicy.swift"
     "Sources/Settings.swift"
+    "Sources/Hotkey.swift"
+    "Sources/TriggerPolicy.swift"
+    "Sources/TriggerCoordinator.swift"
     "Sources/TransitionPlanner.swift"
     "Sources/SessionController.swift"
 )

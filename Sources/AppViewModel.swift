@@ -21,19 +21,34 @@ final class AppViewModel: ObservableObject {
     private let loginItem: LoginItemControlling
     private let powerObserver: SystemPowerObserving
     private let releaseChecker: ReleaseChecking
+    private let hotkeyManager: HotkeyManager
+    private let appMonitor: AppMonitor
+    private let displayMonitor: DisplayMonitor
+
+    private let triggers = TriggerCoordinator()
+    private var runningApps: Set<String> = []
+    private var externalDisplayConnected = false
+    private var currentDemand = false
+    private var didPerformLaunch = false
 
     init(
         controller: SessionController,
         settings: Settings,
         loginItem: LoginItemControlling,
         powerObserver: SystemPowerObserving,
-        releaseChecker: ReleaseChecking
+        releaseChecker: ReleaseChecking,
+        hotkeyManager: HotkeyManager,
+        appMonitor: AppMonitor,
+        displayMonitor: DisplayMonitor
     ) {
         self.controller = controller
         self.settings = settings
         self.loginItem = loginItem
         self.powerObserver = powerObserver
         self.releaseChecker = releaseChecker
+        self.hotkeyManager = hotkeyManager
+        self.appMonitor = appMonitor
+        self.displayMonitor = displayMonitor
         self.launchAtLogin = LoginItemStatus.resolve(loginItem.rawStatus).isEnabled
         self.appearance = settings.appearance
 
@@ -44,6 +59,56 @@ final class AppViewModel: ObservableObject {
         powerObserver.onDidWake = { [weak self] in self?.controller.handle(.didWake) }
         powerObserver.onLowPower = { [weak self] snapshot in self?.controller.handle(.lowPower(snapshot)) }
         powerObserver.start()
+    }
+
+    /// Wire and start everything that should run once the app is up: hotkey,
+    /// app/display monitors, restore-last-session, and the auto update check.
+    func performLaunchActions() {
+        if didPerformLaunch {
+            return
+        }
+        didPerformLaunch = true
+
+        hotkeyManager.onPressed = { [weak self] in self?.toggle() }
+        if settings.globalHotkeyEnabled {
+            hotkeyManager.register(.default)
+        }
+
+        appMonitor.onChange = { [weak self] running in
+            self?.runningApps = running
+            self?.evaluateTriggers()
+        }
+        displayMonitor.onChange = { [weak self] connected in
+            self?.externalDisplayConnected = connected
+            self?.evaluateTriggers()
+        }
+        appMonitor.start()
+        displayMonitor.start()
+
+        if settings.restoreLastSession, let mode = settings.lastSession {
+            triggers.manualActivated()
+            controller.handle(.activate(mode))
+        }
+        if settings.autoCheckUpdates {
+            checkForUpdates()
+        }
+    }
+
+    private func evaluateTriggers() {
+        let demand = TriggerPolicy.shouldHoldAwake(
+            TriggerConditions(
+                watchedApps: Set(settings.triggerApps),
+                runningApps: runningApps,
+                triggerOnExternalDisplay: settings.triggerOnExternalDisplay,
+                externalDisplayConnected: externalDisplayConnected
+            )
+        )
+        currentDemand = demand
+        switch triggers.demandChanged(demand: demand, isActive: isActive) {
+        case .activate: controller.handle(.activate(.indefinite))
+        case .deactivate: controller.handle(.deactivate)
+        case .none: break
+        }
     }
 
     private func render(_ state: AwakeState) {
@@ -72,18 +137,31 @@ final class AppViewModel: ObservableObject {
 
     // MARK: - Intents
 
-    func toggle() { controller.handle(.toggle) }
+    func toggle() {
+        let wasActive = isActive
+        controller.handle(.toggle)
+        if wasActive {
+            triggers.manualDeactivated(demand: currentDemand)
+        } else {
+            recordManualActivation(.indefinite)
+        }
+    }
 
-    func activateIndefinite() { controller.handle(.activate(.indefinite)) }
+    func activateIndefinite() {
+        recordManualActivation(.indefinite)
+        controller.handle(.activate(.indefinite))
+    }
 
     func activate(_ preset: Preset) {
         remainingSeconds = preset.seconds ?? 0
+        recordManualActivation(preset.mode)
         controller.handle(.activate(preset.mode))
     }
 
     func activateCustom(minutes: Int) {
         guard let seconds = Preset.customMinutes(minutes) else { return }
         remainingSeconds = seconds
+        recordManualActivation(.timed(seconds: seconds))
         controller.handle(.activate(.timed(seconds: seconds)))
     }
 
@@ -92,7 +170,10 @@ final class AppViewModel: ObservableObject {
         controller.handle(.extend(seconds: seconds))
     }
 
-    func stop() { controller.handle(.deactivate) }
+    func stop() {
+        triggers.manualDeactivated(demand: currentDemand)
+        controller.handle(.deactivate)
+    }
 
     func quit() {
         controller.handle(.quit)
@@ -102,13 +183,33 @@ final class AppViewModel: ObservableObject {
     func apply(route effect: RouteEffect) {
         switch effect {
         case .none: break
-        case .activateTimed(let seconds): controller.handle(.activate(.timed(seconds: seconds)))
-        case .activateIndefinite: controller.handle(.activate(.indefinite))
-        case .stop: controller.handle(.deactivate)
-        case .toggle: controller.handle(.toggle)
+        case .activateTimed(let seconds):
+            recordManualActivation(.timed(seconds: seconds))
+            controller.handle(.activate(.timed(seconds: seconds)))
+        case .activateIndefinite:
+            recordManualActivation(.indefinite)
+            controller.handle(.activate(.indefinite))
+        case .stop: stop()
+        case .toggle: toggle()
         case .extend(let seconds): controller.handle(.extend(seconds: seconds))
         }
     }
+
+    private func recordManualActivation(_ mode: AwakeMode) {
+        triggers.manualActivated()
+        settings.lastSession = mode
+    }
+
+    /// Re-apply the hotkey registration after the setting changes.
+    func updateHotkeyRegistration() {
+        if settings.globalHotkeyEnabled {
+            hotkeyManager.register(.default)
+        } else {
+            hotkeyManager.unregister()
+        }
+    }
+
+    var hotkeyDisplay: String { Hotkey.default.displayString }
 
     // MARK: - Settings-facing
 

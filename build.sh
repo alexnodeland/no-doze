@@ -50,6 +50,8 @@ SWIFT_FLAGS=(
     -framework UserNotifications
     -framework ServiceManagement
     -framework IOKit
+    -framework Carbon
+    -framework CoreGraphics
     -O
 )
 

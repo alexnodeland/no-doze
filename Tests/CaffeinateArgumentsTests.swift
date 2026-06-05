@@ -20,6 +20,18 @@ final class CaffeinateArgumentsTests: XCTestCase {
         XCTAssertEqual(argv, ["-d", "-i", "-s", "-t", "60", "-w", "7"])
     }
 
+    func testDiskIdleAddsDashM() {
+        let flags = AssertionFlags(preventDisplaySleep: true, preventDiskIdle: true, clamshellAC: false)
+        let argv = caffeinateArguments(flags: flags, seconds: 60, pid: 7)
+        XCTAssertEqual(argv, ["-d", "-i", "-m", "-t", "60", "-w", "7"])
+    }
+
+    func testAllAdvancedFlagsOrder() {
+        let flags = AssertionFlags(preventDisplaySleep: true, preventDiskIdle: true, clamshellAC: true)
+        let argv = caffeinateArguments(flags: flags, seconds: nil, pid: 1)
+        XCTAssertEqual(argv, ["-d", "-i", "-m", "-s", "-w", "1"])
+    }
+
     func testIndefiniteOmitsDashT() {
         let argv = caffeinateArguments(flags: .fullyAwake, seconds: nil, pid: 4242)
         XCTAssertEqual(argv, ["-d", "-i", "-w", "4242"])

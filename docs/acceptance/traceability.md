@@ -22,7 +22,9 @@ criteria ([RFC 0001 §7](../rfcs/0001-nodoze.md#7-acceptance-criteria)).
 | [low-battery-auto-off.feature](low-battery-auto-off.feature) | `BatteryPolicyTests` | AC-10 |
 | [appearance.feature](appearance.feature) | `SettingsTests` | AC-13 |
 | [update-check.feature](update-check.feature) | `UpdateCheckTests` | AC-14 |
-| (gate itself) | `PortsFakesTests` → `CoverageManifestTest` | AC-15 |
+| [global-hotkey.feature](global-hotkey.feature) | `HotkeyTests` | v0.2 (ADR 0017) |
+| [triggers.feature](triggers.feature) | `TriggerPolicyTests`, `TriggerCoordinatorTests` | v0.2 (ADR 0016) |
+| (gate itself) | manifest pin in `test.sh` + `coverage-gate.py` | AC-15 |
 
 ## Test files and the logic they cover
 
@@ -39,4 +41,6 @@ criteria ([RFC 0001 §7](../rfcs/0001-nodoze.md#7-acceptance-criteria)).
 | `LoginItemStatusTests.swift` | `LoginItemStatus.swift` |
 | `UpdateCheckTests.swift` | `UpdateCheck.swift` |
 | `BatteryPolicyTests.swift` | `BatteryPolicy.swift` |
-| `PortsFakesTests.swift` | `Ports.swift`, the fakes, and the in-coverage manifest |
+| `HotkeyTests.swift` | `Hotkey.swift` |
+| `TriggerPolicyTests.swift` | `TriggerPolicy.swift` |
+| `TriggerCoordinatorTests.swift` | `TriggerCoordinator.swift` |
