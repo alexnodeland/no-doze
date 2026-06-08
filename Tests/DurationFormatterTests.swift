@@ -40,4 +40,15 @@ final class DurationFormatterTests: XCTestCase {
         XCTAssertEqual(DurationFormatter.coarseRemainingLabel(-5), "0m")
         XCTAssertEqual(DurationFormatter.coarseRemainingLabel(0), "0m")
     }
+
+    func testPillLabel() {
+        XCTAssertEqual(DurationFormatter.pillLabel(minutes: 5), "5m")
+        XCTAssertEqual(DurationFormatter.pillLabel(minutes: 45), "45m")
+        XCTAssertEqual(DurationFormatter.pillLabel(minutes: 60), "1h")
+        XCTAssertEqual(DurationFormatter.pillLabel(minutes: 90), "1h30m")
+        XCTAssertEqual(DurationFormatter.pillLabel(minutes: 105), "1h45m")
+        XCTAssertEqual(DurationFormatter.pillLabel(minutes: 240), "4h")
+        XCTAssertEqual(DurationFormatter.pillLabel(minutes: 0), "0m")
+        XCTAssertEqual(DurationFormatter.pillLabel(minutes: -5), "0m")
+    }
 }

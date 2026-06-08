@@ -157,4 +157,34 @@ final class SettingsTests: XCTestCase {
         settings.lastUpdateCheck = nil
         XCTAssertNil(settings.lastUpdateCheck)
     }
+
+    // MARK: - Configurable preset minutes
+
+    func testPresetMinutesDefaultsWhenUnset() {
+        let settings = Settings(store: FakeKeyValueStore())
+        XCTAssertEqual(settings.presetMinutes, [5, 10, 15, 30, 60, 120, 240])
+    }
+
+    func testPresetMinutesRoundTripNormalizes() {
+        let settings = Settings(store: FakeKeyValueStore())
+        settings.presetMinutes = [30, 5, 5, 105, 60]  // unsorted + duplicate
+        XCTAssertEqual(settings.presetMinutes, [5, 30, 60, 105])
+    }
+
+    func testPresetMinutesCanBeEmptied() {
+        let settings = Settings(store: FakeKeyValueStore())
+        settings.presetMinutes = []
+        XCTAssertEqual(settings.presetMinutes, [])
+    }
+
+    func testPresetMinutesDropsInvalidStoredValues() {
+        let store = FakeKeyValueStore()
+        store.set("5,abc,-3,30", forKey: "presetMinutes")
+        XCTAssertEqual(Settings(store: store).presetMinutes, [5, 30])
+    }
+
+    func testNormalizePresetMinutes() {
+        XCTAssertEqual(Settings.normalizePresetMinutes([60, 5, 5, -1, 0, 30]), [5, 30, 60])
+        XCTAssertEqual(Settings.normalizePresetMinutes([]), [])
+    }
 }

@@ -39,6 +39,14 @@ final class Settings {
         static let lastSession = "lastSession"
         static let autoInstallUpdates = "autoInstallUpdates"
         static let lastUpdateCheck = "lastUpdateCheck"
+        static let presetMinutes = "presetMinutes"
+    }
+
+    static let defaultPresetMinutes = [5, 10, 15, 30, 60, 120, 240]
+
+    /// Drop non-positive values, de-duplicate, and sort ascending.
+    static func normalizePresetMinutes(_ values: [Int]) -> [Int] {
+        Array(Set(values.filter { $0 > 0 })).sorted()
     }
 
     var appearance: Appearance {
@@ -120,6 +128,24 @@ final class Settings {
             return raw.split(separator: ",").map(String.init)
         }
         set { store.set(newValue.joined(separator: ","), forKey: Key.triggerApps) }
+    }
+
+    /// User-configurable quick-duration presets, in minutes (shown as menu pills).
+    /// Absent → the defaults; explicitly emptied → `[]`.
+    var presetMinutes: [Int] {
+        get {
+            guard let raw = store.string(forKey: Key.presetMinutes) else {
+                return Settings.defaultPresetMinutes
+            }
+            if raw.isEmpty {
+                return []
+            }
+            return raw.split(separator: ",").compactMap { Int($0) }.filter { $0 > 0 }
+        }
+        set {
+            let normalized = Settings.normalizePresetMinutes(newValue)
+            store.set(normalized.map(String.init).joined(separator: ","), forKey: Key.presetMinutes)
+        }
     }
 
     /// The most recent session, for restore-on-launch.

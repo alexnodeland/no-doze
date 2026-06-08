@@ -32,6 +32,21 @@ enum DurationFormatter {
         return "\(hours)h\(pad(minutes))m"
     }
 
+    /// A compact pill label from a *minutes* value: "5m", "45m", "1h", "1h45m".
+    /// Negative → "0m".
+    static func pillLabel(minutes: Int) -> String {
+        let total = max(0, minutes)
+        if total < 60 {
+            return "\(total)m"
+        }
+        let hours = total / 60
+        let mins = total % 60
+        if mins == 0 {
+            return "\(hours)h"
+        }
+        return "\(hours)h\(mins)m"
+    }
+
     private static func pad(_ value: Int) -> String {
         String(format: "%02d", value)
     }

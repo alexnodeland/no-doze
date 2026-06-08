@@ -15,6 +15,7 @@ final class AppViewModel: ObservableObject {
     @Published private(set) var updateState: UpdatePhase = .idle
     @Published var launchAtLogin = false
     @Published var appearance: Appearance
+    @Published var presetMinutes: [Int]
 
     let settings: Settings
     private let controller: SessionController
@@ -58,6 +59,7 @@ final class AppViewModel: ObservableObject {
         self.displayMonitor = displayMonitor
         self.launchAtLogin = LoginItemStatus.resolve(loginItem.rawStatus).isEnabled
         self.appearance = settings.appearance
+        self.presetMinutes = settings.presetMinutes
 
         controller.onStateChange = { [weak self] state in self?.render(state) }
         controller.onRemaining = { [weak self] seconds in self?.remainingSeconds = seconds }
@@ -229,6 +231,11 @@ final class AppViewModel: ObservableObject {
     func setAppearance(_ newValue: Appearance) {
         appearance = newValue
         settings.appearance = newValue
+    }
+
+    func setPresetMinutes(_ values: [Int]) {
+        settings.presetMinutes = values
+        presetMinutes = settings.presetMinutes
     }
 
     var preferredColorScheme: ColorScheme? {

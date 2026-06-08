@@ -20,6 +20,8 @@ struct SettingsView: View {
     @State private var globalHotkeyEnabled = true
     @State private var triggerOnExternalDisplay = false
     @State private var triggerAppsText = ""
+    @State private var presetMinutesList: [Int] = []
+    @State private var newPresetMinutes = ""
 
     var body: some View {
         Form {
@@ -49,6 +51,41 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
                 Toggle("Also keep disks from sleeping (advanced)", isOn: $preventDiskIdle)
                     .onChange(of: preventDiskIdle) { model.settings.preventDiskIdle = preventDiskIdle }
+            }
+
+            Section("Quick durations") {
+                Text("Shown as pills in the menu. Tap a duration to remove it.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if !presetMinutesList.isEmpty {
+                    CenteredFlowLayout(spacing: 6, lineSpacing: 6) {
+                        ForEach(presetMinutesList, id: \.self) { minutes in
+                            Button {
+                                updatePresets(presetMinutesList.filter { $0 != minutes })
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text(DurationFormatter.pillLabel(minutes: minutes)).monospacedDigit()
+                                    Image(systemName: "xmark.circle.fill").font(.caption2)
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(Color.primary.opacity(0.08), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                HStack {
+                    TextField("Minutes", text: $newPresetMinutes)
+                        .frame(width: 90)
+                        .onSubmit(addPreset)
+                    Button("Add", action: addPreset)
+                        .disabled(Int(newPresetMinutes) == nil)
+                    Spacer()
+                    Button("Reset to defaults") { updatePresets(Settings.defaultPresetMinutes) }
+                        .foregroundStyle(.secondary)
+                }
             }
 
             Section("Automatic triggers") {
@@ -117,6 +154,17 @@ struct SettingsView: View {
         .onAppear(perform: loadFromSettings)
     }
 
+    private func addPreset() {
+        guard let minutes = Int(newPresetMinutes) else { return }
+        updatePresets(presetMinutesList + [minutes])
+        newPresetMinutes = ""
+    }
+
+    private func updatePresets(_ values: [Int]) {
+        model.setPresetMinutes(values)
+        presetMinutesList = model.presetMinutes
+    }
+
     @ViewBuilder private var updateStatus: some View {
         switch model.updateState {
         case .idle:
@@ -147,5 +195,6 @@ struct SettingsView: View {
         globalHotkeyEnabled = model.settings.globalHotkeyEnabled
         triggerOnExternalDisplay = model.settings.triggerOnExternalDisplay
         triggerAppsText = model.settings.triggerApps.joined(separator: ", ")
+        presetMinutesList = model.presetMinutes
     }
 }
