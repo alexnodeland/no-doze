@@ -4,6 +4,29 @@
 
 import Foundation
 
+extension BatterySnapshot {
+    /// Build a snapshot from the raw IOKit power-source fields.
+    ///
+    /// This is arithmetic and edge-case handling — a zero or missing maximum
+    /// capacity must not divide by zero, and an over-100% reading (which real
+    /// batteries do report while charging) must not escape as a percentage the
+    /// threshold comparison has never seen. It lived in the `PowerObserver` shim,
+    /// where the project's own zero-branch rule says it should not.
+    static func fromPowerSource(capacity: Int?, maximum: Int?, powerSourceState: String?, acValue: String) -> BatterySnapshot {
+        let maxCapacity = maximum ?? 100
+        guard maxCapacity > 0 else {
+            return BatterySnapshot(isPresent: true, isCharging: powerSourceState == acValue, percent: 0)
+        }
+        let raw = (capacity ?? 0) * 100 / maxCapacity
+        let percent = min(100, max(0, raw))
+        return BatterySnapshot(isPresent: true, isCharging: powerSourceState == acValue, percent: percent)
+    }
+
+    /// No battery could be read at all — treated as "not on battery", so the
+    /// auto-off policy never fires on a desktop Mac.
+    static let absent = BatterySnapshot(isPresent: false, isCharging: false, percent: 0)
+}
+
 enum BatteryPolicy {
     /// Auto-off when running on a present battery at or below the threshold.
     /// Charging, absent, or above-threshold → no auto-off.

@@ -53,3 +53,27 @@ Feature: Automatic triggers
     Given the user manually started a session
     When the trigger demand becomes false
     Then the session stays active
+
+  # --- A naturally-ended session hands back to a standing trigger --------
+
+  Scenario: An expiring timed session hands control back to a still-standing trigger
+    Given the watched app is running, so the trigger demand is true
+    And the user manually started a 30-minute timed session
+    When the timed session reaches its deadline and ends on its own
+    Then the trigger demand is re-evaluated once the idle state has been committed
+    And NoDoze activates an indefinite trigger-held session
+    And the Mac does not sleep while the watched app is still running
+
+  Scenario: A manual stop is not undone by the same re-evaluation
+    Given the watched app is running, so the trigger demand is true
+    And a session is active
+    When the user manually stops it, or toggles it off with the global hotkey
+    Then the suppression is recorded BEFORE the controller ends the session
+    And the re-evaluation sees the suppression and leaves NoDoze idle
+
+  Scenario: Low-battery auto-off is not undone by a standing trigger
+    Given the watched app is running, so the trigger demand is true
+    And a session is active
+    When low-battery auto-off turns the session off
+    Then no session-ended hand-back is emitted for an auto-off
+    And NoDoze stays idle so the battery is actually spared

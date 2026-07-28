@@ -35,7 +35,7 @@ This puts spawn ordering, the handoff, dedup, start-failure, and reconciliation 
 
 ### Positive
 - The honest answer to "is the 100% claim real?": every spawn-ordering, handoff, dedup, start-failure, and reconciliation decision is a pure assertion over `[Effect]`, in-coverage.
-- Shims shrink to zero-branch interpreters, enforceable by the shim-audit rule and `CoverageManifestTest`.
+- Shims shrink to zero-branch interpreters, enforceable by the shim-audit rule and `CoverageManifestTests`.
 - The handoff ([ADR 0013](0013-spawn-before-kill-handoff.md)) and `didWake` reconciliation ([ADR 0002](0002-monotonic-authoritative-timing.md)) are specified as exact effect lists, not prose.
 
 ### Negative / trade-offs
@@ -45,5 +45,14 @@ This puts spawn ordering, the handoff, dedup, start-failure, and reconciliation 
 
 ### Follow-ups
 - `TransitionPlannerTests.swift` enumerates every transition-table row as an exact ordered-`[Effect]` assertion, including no-ops (`[]`) for clamps, debounced re-taps, and stale epochs.
-- `CoverageManifestTest` pins the in-coverage file set so the denominator cannot drift.
+- `CoverageManifestTests` pins the in-coverage file set so the denominator cannot drift.
 - v2 triggers and global hotkey enter as new `Event` cases routed through the same planner, inheriting the gate for free.
+
+## Amendment (2026-07-28)
+
+"Enforceable by the shim-audit rule" was aspirational: the rule was prose and nothing
+checked it. `scripts/shim-audit.py` now budgets branch points per shim and runs in
+`just check`. The same amendment moved the intent layer — when to touch the
+controller, and how manual control and automatic triggers resolve — out of the view
+model and into the covered `SessionCoordinator`, so the planner is no longer the only
+part of the session path that is verified.

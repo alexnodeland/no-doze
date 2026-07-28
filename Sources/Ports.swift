@@ -37,6 +37,9 @@ protocol Scheduler: AnyObject {
     func schedule(after seconds: Int, _ handler: @escaping () -> Void) -> Cancellable
     /// Fire `handler` every `seconds` until cancelled. Returns a handle.
     func every(seconds: Int, _ handler: @escaping () -> Void) -> Cancellable
+    /// Fire `handler` once after `milliseconds`. Sub-second granularity is needed
+    /// only for the extend debounce, which coalesces rapid taps (ADR 0013).
+    func schedule(afterMilliseconds milliseconds: Int, _ handler: @escaping () -> Void) -> Cancellable
 }
 
 /// Provides the host app's live process id, read at spawn for `-w <pid>`.
@@ -68,15 +71,20 @@ protocol ReleaseChecking: AnyObject {
 /// Downloads an update zip, swaps the running app bundle, and relaunches. Async;
 /// never in coverage (see ADR 0018).
 protocol UpdateInstalling: AnyObject {
-    func downloadAndInstall(from urlString: String) async throws
+    /// `expectedDigest` is GitHub's `"sha256:<hex>"` for the asset. The installer
+    /// verifies the bytes it downloaded against it and refuses to install on any
+    /// mismatch, or if it is absent.
+    func downloadAndInstall(from urlString: String, expectedDigest: String?) async throws
 }
 
 /// A minimal GitHub Release used by the synchronous update decision (ADR 0009 logic).
 struct GitHubRelease: Equatable {
     let tagName: String
-    let htmlURL: String
     /// Download URL of the universal `.zip` asset, if present.
     let zipAssetURL: String?
+    /// The asset digest GitHub publishes alongside it, verbatim (`"sha256:<hex>"`).
+    /// Checked against the bytes actually downloaded before anything is installed.
+    var zipAssetDigest: String?
 }
 
 /// A point-in-time battery reading (ADR 0014).

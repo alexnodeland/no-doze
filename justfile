@@ -24,6 +24,18 @@ coverage:
     ./test.sh --coverage
     python3 scripts/coverage-gate.py .build-tests/cov/cov.json
 
+# Run the integration tests against the real /usr/bin/caffeinate
+integration:
+    ./scripts/integration-test.sh
+
+# End-to-end: launch the built app and drive it over nodoze:// (needs a GUI session)
+smoke: build
+    ./scripts/smoke-test.sh
+
+# Audit the I/O shims for logic that belongs in the covered core
+shim-audit:
+    python3 scripts/shim-audit.py
+
 # Lint with SwiftLint (strict)
 lint:
     swiftlint lint --strict Sources/ Tests/
@@ -36,8 +48,8 @@ fmt:
 fmt-check:
     swift-format lint --strict --recursive Sources/ Tests/
 
-# Full CI gate: lint + format check + tests + 100% coverage gate
-check: lint fmt-check coverage
+# Full CI gate: lint + format + shim audit + tests + 100% coverage + integration
+check: lint fmt-check shim-audit coverage integration
 
 # Build and open the app
 dev: build

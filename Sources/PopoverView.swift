@@ -20,6 +20,10 @@ struct PopoverView: View {
             } else {
                 idleSection
             }
+            if model.startFailed {
+                Divider()
+                startFailedRow
+            }
             if case .available(let version, _) = model.updateState {
                 Divider()
                 updateRow(version)
@@ -61,6 +65,7 @@ struct PopoverView: View {
                 Text(model.countdownClock)
                     .font(.system(size: 38, weight: .semibold, design: .rounded).monospacedDigit())
                     .padding(.top, 4)
+                    .accessibilityLabel("\(DurationFormatter.spokenRemaining(model.remainingSeconds)) remaining")
                 HStack(spacing: 6) {
                     extendChip("+15m", minutes: 15)
                     extendChip("+30m", minutes: 30)
@@ -88,6 +93,7 @@ struct PopoverView: View {
             .buttonStyle(.bordered)
             .controlSize(.small)
             .frame(maxWidth: .infinity)
+            .accessibilityLabel("Add \(DurationFormatter.spokenMinutes(minutes))")
     }
 
     // MARK: - Idle
@@ -112,7 +118,10 @@ struct PopoverView: View {
             } else {
                 CenteredFlowLayout(spacing: 6, lineSpacing: 6) {
                     ForEach(model.presetMinutes, id: \.self) { minutes in
-                        PillButton(label: DurationFormatter.pillLabel(minutes: minutes)) {
+                        PillButton(
+                            label: DurationFormatter.pillLabel(minutes: minutes),
+                            spoken: DurationFormatter.spokenMinutes(minutes)
+                        ) {
                             model.activateCustom(minutes: minutes)
                         }
                     }
@@ -155,6 +164,23 @@ struct PopoverView: View {
         }
     }
 
+    // MARK: - Start failure
+
+    /// A failed start-confirmation (ADR 0013) used to be invisible: the click did
+    /// nothing and the cup stayed empty with no explanation.
+    private var startFailedRow: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            Text("Couldn\u{2019}t start caffeinate. Try again.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+    }
+
     // MARK: - Update + footer
 
     private func updateRow(_ version: String) -> some View {
@@ -187,6 +213,8 @@ struct PopoverView: View {
 /// "1h45m"); the CenteredFlowLayout centers and wraps them.
 private struct PillButton: View {
     let label: String
+    /// The spoken form of `label` — "1h45m" is not something VoiceOver can read.
+    let spoken: String
     let action: () -> Void
     @State private var hovering = false
 
@@ -206,6 +234,7 @@ private struct PillButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+        .accessibilityLabel("Keep awake for \(spoken)")
     }
 }
 

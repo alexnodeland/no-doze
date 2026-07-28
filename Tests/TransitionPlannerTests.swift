@@ -221,6 +221,94 @@ final class TransitionPlannerTests: XCTestCase {
         )
     }
 
+    func testExtendCannotPushASessionPastTheMaximum() {
+        let nearMax = Duration.maxSeconds - 60
+        let result = plan(awakeUntil(remaining: nearMax, epoch: 5), .extend(seconds: 3600))
+
+        XCTAssertEqual(
+            result.effects.first,
+            .spawn(argv: ["-d", "-i", "-t", String(Duration.maxSeconds), "-w", "4242"], epoch: 6)
+        )
+        XCTAssertTrue(result.effects.contains(.armScheduler(seconds: Duration.maxSeconds, epoch: 6)))
+        XCTAssertTrue(result.effects.contains(.scheduleNotification(seconds: Duration.maxSeconds, epoch: 6)))
+    }
+
+    func testRepeatedExtendsSaturateAtTheMaximumRatherThanAccumulating() {
+        var state = awakeUntil(remaining: Duration.maxSeconds, epoch: 1)
+        for _ in 0..<3 {
+            state = plan(state, .extend(seconds: Duration.maxSeconds)).nextState
+        }
+        guard case .awakeUntil(let deadline, _, _) = state else {
+            return XCTFail("expected a timed session")
+        }
+        XCTAssertEqual(deadline.secondsRemaining(since: MonoInstant(nanos: 0)), Duration.maxSeconds)
+    }
+
+    func testExtendOfAnAlreadyExpiredDeadlineStartsFromZeroRemaining() {
+        // Monotonic-remaining is clamped at zero, so extending a session whose
+        // deadline has passed grants exactly the extension — never a negative base.
+        let result = plan(awakeUntil(remaining: 0, epoch: 5, now: 0), .extend(seconds: 300), ctx(now: 900))
+        XCTAssertEqual(
+            result.effects.first,
+            .spawn(argv: ["-d", "-i", "-t", "300", "-w", "4242"], epoch: 6)
+        )
+    }
+
+    // MARK: - Assertion flags changed mid-session
+
+    func testFlagsChangedWhileIdleIsANoOp() {
+        let result = plan(.idle, .flagsChanged)
+        XCTAssertEqual(result.nextState, .idle)
+        XCTAssertEqual(result.effects, [])
+    }
+
+    func testFlagsChangedRespawnsAnIndefiniteSessionWithTheNewArgv() {
+        let context = ctx(flags: .allowDisplaySleep)
+        let result = plan(.awakeIndefinite(epoch: 3), .flagsChanged, context)
+
+        XCTAssertEqual(result.nextState, .awakeIndefinite(epoch: 4))
+        XCTAssertEqual(
+            result.effects,
+            [
+                .spawn(argv: ["-i", "-w", "4242"], epoch: 4),
+                .clearTerminationHandler(epoch: 3),
+                .stop(epoch: 3),
+            ]
+        )
+    }
+
+    func testFlagsChangedRespawnsATimedSessionWithoutMovingTheDeadline() {
+        let state = awakeUntil(remaining: 1200, epoch: 3)
+        let result = plan(state, .flagsChanged, ctx(flags: .allowDisplaySleep))
+
+        guard case .awakeUntil(let deadline, _, let epoch) = result.nextState,
+            case .awakeUntil(let originalDeadline, _, _) = state
+        else {
+            return XCTFail("expected a timed session")
+        }
+        XCTAssertEqual(deadline, originalDeadline, "the countdown moved")
+        XCTAssertEqual(epoch, 4)
+        XCTAssertEqual(
+            result.effects,
+            [
+                .spawn(argv: ["-i", "-t", "1200", "-w", "4242"], epoch: 4),
+                .clearTerminationHandler(epoch: 3),
+                .stop(epoch: 3),
+                .cancelScheduler(epoch: 3),
+                .armScheduler(seconds: 1200, epoch: 4),
+                .cancelNotification(epoch: 3),
+                .scheduleNotification(seconds: 1200, epoch: 4),
+            ]
+        )
+    }
+
+    func testFlagsChangedSpawnsBeforeStoppingTheOldChild() {
+        let result = plan(.awakeIndefinite(epoch: 1), .flagsChanged)
+        guard case .spawn = result.effects.first else {
+            return XCTFail("the handoff must spawn before it stops (ADR 0013)")
+        }
+    }
+
     // MARK: - Tick
 
     func testTickFromIdleIsNoOp() {

@@ -15,12 +15,12 @@ Two empirically-reproduced gotchas shape the pipeline: a `swiftc`-built `.xctest
 
 ## Decision
 
-`test.sh --coverage` instruments **only the 14 logic files** into `libNoDozeCore.dylib`:
+`test.sh --coverage` instruments **only the logic files listed in `logic-manifest.txt`** into `libNoDozeCore.dylib`:
 
 ```
 swiftc -profile-generate -profile-coverage-mapping -enable-testing \
   -emit-library -emit-module -module-name NoDozeCore \
-  -o .build-tests/libNoDozeCore.dylib  Sources/<14 logic files>
+  -o .build-tests/libNoDozeCore.dylib  Sources/<the files in logic-manifest.txt>
 ```
 
 The coverage **map** lives in the dylib, so `llvm-cov` is pointed at the dylib, never the `.xctest`. The test bundle is compiled instrumented, linked against the dylib (`-I/-L .build-tests -lNoDozeCore`, XCTest + `-lXCTestSwiftSupport`, `-Xlinker -bundle`); `test.sh` then **writes `Contents/Info.plist`** into the bundle (gotcha #1). Tests run as `LLVM_PROFILE_FILE=.build-tests/cov/nodoze-%p.profraw xcrun xctest …`.
@@ -33,7 +33,7 @@ xcrun llvm-cov export .build-tests/libNoDozeCore.dylib -instr-profile=… \
   -summary-only > .build-tests/cov/cov.json
 ```
 
-`scripts/coverage-gate.py cov.json` sets `THRESHOLD = 100.0` and **fails CI unless every included file is 100% region AND line AND function**. **Region is primary** — line% can read 100 while a branch is unexercised. A `CoverageManifestTest` pins the exact in-coverage file list so the denominator cannot drift silently.
+`scripts/coverage-gate.py cov.json` sets `THRESHOLD = 100.0` and **fails CI unless every included file is 100% region AND line AND function**. **Region is primary** — line% can read 100 while a branch is unexercised. `CoverageManifestTests` pins the exact in-coverage file list so the denominator cannot drift silently.
 
 ## Alternatives considered
 
@@ -55,10 +55,57 @@ xcrun llvm-cov export .build-tests/libNoDozeCore.dylib -instr-profile=… \
 
 - 100% is a hard wall: a new logic branch blocks merge until a region-covering test exists.
 - The hand-built `swiftc` + `llvm-cov` pipeline is bespoke and must track toolchain changes.
-- The honest exclusion list rests on discipline — the shim-audit rule (no logic branches in shims) and `CoverageManifestTest` are the enforcement.
+- The honest exclusion list rests on discipline — the shim-audit rule (no logic branches in shims) and `CoverageManifestTests` are the enforcement.
 
 ### Follow-ups
 
-- `CoverageManifestTest` guards the in-coverage manifest against drift as new files land.
+- `CoverageManifestTests` guards the in-coverage manifest against drift as new files land.
 - Any future logic must keep its decisions in pure files so the gate stays meaningful; new branches in a shim are a signal to lift logic into the planner.
 - v2 surfaces (global hotkey, triggers) are explicitly out of the gate and must route their decisions through pure, in-coverage code to qualify.
+
+## Amendment (2026-07-28) — the manifest pin is now real, and stronger
+
+The `CoverageManifestTests` this ADR relies on for its central honesty claim was
+never written; the exclusion list rested entirely on discipline, and the manifest
+existed in three hand-synchronised copies (`test.sh`, `coverage-gate.py`, the docs).
+
+It now exists, and the manifest has one home:
+
+- **[`logic-manifest.txt`](../../logic-manifest.txt)** is the single source of truth,
+  read by `test.sh` (what to compile) and `scripts/coverage-gate.py` (what must appear
+  in the report).
+- **`Tests/CoverageManifestTests.swift`** pins its own copy of the list against the
+  manifest that `test.sh` actually compiled, passed through the environment — so
+  editing the manifest without acknowledging it fails the suite.
+- Crucially, it also asserts that **every** file in `Sources/` is either in the
+  manifest or in a `declaredExclusions` entry **with a stated reason**. This closes the
+  hole neither the old design nor the coverage report could see: a *new* logic file
+  that nobody adds to the manifest is never compiled into the dylib, never measured,
+  and — before this — never complained about.
+
+## Amendment (2026-07-28, part 2) — the two things the gate structurally cannot see
+
+The pin above makes the *denominator* honest. Two gaps remained that no coverage
+number could ever close, so both are now separate, enforced checks in `just check`:
+
+**1. The excluded side had no enforcement at all.** This ADR's honesty argument rests
+on "the shims are zero-branch effect interpreters", and nothing measured that.
+`PowerObserver.snapshot()` had drifted into doing real arithmetic — a divide-by-zero
+guard and an unclamped percentage — which is precisely the kind of decision the
+argument claims does not live there. `scripts/shim-audit.py` now holds every shim to
+a recorded branch budget and fails CI when one grows. The remedy is to lift the
+decision (`BatterySnapshot.fromPowerSource`, `UpdatePlan`, `Hotkey.mask`), not to
+raise the budget.
+
+**2. Nothing ever ran `caffeinate`.** 100% of the planner's *intent* was proven and
+0% of its *effect*: no test checked that the argv is accepted, that the assertions
+are actually held, or that `-w <pid>` releases them — the crash-safety promise of
+ADR 0001, and the single most consequential claim NoDoze makes.
+`scripts/integration-test.sh` runs the real binary and reads real assertions out of
+`pmset -g assertions`, scoped by pid so other processes cannot affect the result.
+It takes about four seconds and always kills what it spawns.
+
+A third change is a consequence rather than a check: the session *intent* layer
+(manual-vs-trigger ordering) moved out of `AppViewModel` and into the covered
+`SessionCoordinator`. It had been on the excluded side, and its two ordering rules
+were the subtlest logic in the app.

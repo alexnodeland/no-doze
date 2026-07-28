@@ -66,3 +66,41 @@ relaunch is intrusive).
 ### Follow-ups
 - Add `CODESIGN_IDENTITY` + `NOTARIZE_*` secrets → notarized releases → drop in Sparkle
   (`SparkleUpdateInstaller`) for signed background updates with no Gatekeeper friction.
+
+## Amendment (2026-07-28) — the installer's decisions are now covered
+
+This ADR claimed the install shim is "pure mechanism, with the decisions lifted into
+the covered scheduler/picker". That was not true of a file that built a shell script
+containing `rm -rf` on the running app bundle by string interpolation, at the point of
+use, with nothing testing it.
+
+The mechanism (download, unzip, spawn) is unchanged and still excluded. The decisions
+moved into the covered `UpdatePlan`:
+
+- `validateDownload` — the payload must be `https`, from a short allowlist of GitHub
+  hosts, and end in `.zip`, checked *before* anything is fetched.
+- `isShellSafePath` — the installer refuses to build a command from any path
+  containing a quote, backtick, `$`, or shell metacharacter, rather than assuming
+  bundle paths are always tame.
+- `swapScript` — the command is a value with a test asserting that the wait-for-exit
+  precedes the destructive step.
+
+This does **not** close the gap in "Negative / trade-offs" above: integrity still
+rests on HTTPS + GitHub rather than an EdDSA signature. That remains the follow-up.
+These changes narrow what an accepted download can do, they do not authenticate it.
+
+## Amendment (2026-07-28, part 2) — the download is now verified
+
+The trade-off above said integrity "rests on HTTPS + GitHub". It now also rests on a
+hash. GitHub publishes a per-asset `digest` (`"sha256:<hex>"`); it is carried from the
+release JSON to the installer, which hashes the download with CryptoKit and refuses to
+unpack anything that does not match. Parsing lives in the covered `UpdatePlan` and
+**fails closed** — absent, malformed, or non-SHA-256 digests are rejected rather than
+waved through, since "no digest, carry on" would make the check bypassable by
+malforming one field.
+
+What this buys, precisely: a corrupted or truncated download, and an asset swapped
+after publication, are now rejected. What it does **not** buy: authenticity. The
+digest and the payload come from the same origin, so a compromised publishing account
+can supply a matching pair. The EdDSA-signature follow-up below is still the real fix,
+and it needs a signing key the maintainer creates and guards.

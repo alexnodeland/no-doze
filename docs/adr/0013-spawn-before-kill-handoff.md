@@ -47,3 +47,18 @@ Every replacement bumps the session **`epoch`** (`UInt64`). Each spawn, schedule
 - `FakeEngine` must simulate both immediate-exit (`start -> false`) and external termination so AC-3 and AC-5 are covered.
 - Tunes the `didWake()` reconciliation path in [ADR 0002](0002-monotonic-authoritative-timing.md), which reuses the same handoff sequence.
 - The 250 ms debounce window is a candidate for a Settings-exposed advanced value in v2.
+
+## Amendment (2026-07-28)
+
+Two additions use this handoff rather than inventing another:
+
+- **`.flagsChanged`** — `caffeinate` fixes its assertions at spawn, so adopting a
+  mid-session settings change means re-spawning. Same spawn-before-kill sequence, with
+  the deadline carried over untouched so the countdown does not move.
+- **The extend debounce** (250 ms, RFC 0001 §6.1 F6) is now implemented, in
+  `SessionCoordinator`. It was specified from the start and never built, so rapid taps
+  performed one full handoff each. Coalescing them means one handoff per burst.
+
+Session ids are also monotonic across idle gaps now (`PlanContext.lastEpoch`), so the
+epoch key this ADR relies on to route per-session callbacks cannot be reused by a
+later session.

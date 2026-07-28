@@ -46,3 +46,36 @@ Feature: See a correct, never-broken countdown
     When coarseRemainingLabel(541) is evaluated
     Then the result is "9m"
     And the seconds component is dropped so the throttled menu-bar glyph stays compact
+
+  # --- Spoken forms for VoiceOver (DurationFormatterTests) ---
+  # The compact labels above are for the eye. "1h45m" and "38:20" do not read
+  # aloud, so every accessibility label goes through the spoken forms instead.
+
+  Scenario Outline: Speak a duration in whole words with correct pluralisation
+    Given a duration of <minutes> minutes
+    When spokenMinutes(<minutes>) is evaluated
+    Then the result is "<spoken>"
+
+    Examples:
+      | minutes | spoken              |
+      | 1       | 1 minute            |
+      | 45      | 45 minutes          |
+      | 60      | 1 hour              |
+      | 120     | 2 hours             |
+      | 61      | 1 hour 1 minute     |
+      | 105     | 1 hour 45 minutes   |
+      | 0       | 0 minutes           |
+      | -5      | 0 minutes           |
+
+  Scenario: Speak remaining time rounded up to the next whole minute
+    Given a remaining duration of 61 seconds
+    When spokenRemaining(61) is evaluated
+    Then the result is "2 minutes"
+    And a session with 1 second left still reads as "1 minute", never "0 minutes"
+
+  Scenario: The menu-bar item announces the countdown, not just "awake"
+    Given a timed session with 541 seconds remaining
+    When VoiceOver reads the menu-bar item
+    Then it announces "NoDoze: awake, 10 minutes remaining"
+    And an indefinite session announces "NoDoze: awake indefinitely"
+    And an idle NoDoze announces "NoDoze: off"

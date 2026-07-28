@@ -193,6 +193,97 @@ final class SessionControllerTests: XCTestCase {
         XCTAssertEqual(rig.controller.state, .idle)
     }
 
+    // MARK: - State publication
+
+    func testStateIsPublishedOnlyOnRealTransitions() {
+        let rig = makeRig()
+        var published: [AwakeState] = []
+        rig.controller.onStateChange = { published.append($0) }
+
+        rig.controller.handle(.activate(.timed(seconds: 1800)))  // idle → awakeUntil
+        rig.scheduler.fireTick()  // no transition
+        rig.scheduler.fireTick()  // no transition
+        rig.controller.handle(.willSleep)  // no transition
+        rig.controller.handle(.schedulerExpired(epoch: 99))  // stale epoch, no transition
+        rig.controller.handle(.deactivate)  // awakeUntil → idle
+        rig.controller.handle(.deactivate)  // already idle, no transition
+
+        XCTAssertEqual(published.count, 2)
+        XCTAssertEqual(published.last, .idle)
+    }
+
+    func testReactivatingIndefiniteWhileIndefiniteDoesNotRepublish() {
+        let rig = makeRig()
+        var published: [AwakeState] = []
+        rig.controller.handle(.activate(.indefinite))
+        rig.controller.onStateChange = { published.append($0) }
+
+        rig.controller.handle(.activate(.indefinite))
+
+        XCTAssertEqual(published, [])
+        XCTAssertEqual(rig.engine.startCalls.count, 1)
+    }
+
+    func testSessionEndedIsDeliveredAfterTheStateIsCommitted() {
+        // A listener that reacts to a session ending must observe the idle state,
+        // not the one being replaced — otherwise it acts on stale information.
+        let rig = makeRig()
+        var stateWhenEnded: AwakeState?
+        rig.controller.onSessionEnded = { [weak controller = rig.controller] _ in
+            stateWhenEnded = controller?.state
+        }
+        rig.controller.handle(.activate(.timed(seconds: 1800)))
+
+        rig.scheduler.fireOneShot()
+
+        XCTAssertEqual(stateWhenEnded, .idle)
+    }
+
+    // MARK: - Epoch monotonicity
+
+    func testEpochsKeepCountingAcrossIdleGaps() {
+        // Ids used to restart at 1 after every stop, because they were derived from
+        // a state that carries none while idle. A late callback from a previous
+        // session could then alias a new one.
+        let rig = makeRig()
+        var epochs: [UInt64] = []
+
+        for _ in 0..<3 {
+            rig.controller.handle(.activate(.indefinite))
+            epochs.append(rig.controller.state.epoch ?? 0)
+            rig.controller.handle(.deactivate)
+        }
+
+        XCTAssertEqual(epochs, [1, 2, 3])
+        XCTAssertEqual(rig.controller.lastEpoch, 3)
+    }
+
+    func testAFailedSpawnStillBurnsItsEpoch() {
+        let rig = makeRig()
+        rig.engine.failingEpochs = [1]
+
+        rig.controller.handle(.activate(.indefinite))  // fails
+        XCTAssertEqual(rig.controller.state, .idle)
+        XCTAssertEqual(rig.controller.lastEpoch, 1)
+
+        rig.controller.handle(.activate(.indefinite))  // succeeds under a fresh id
+        XCTAssertEqual(rig.controller.state.epoch, 2)
+    }
+
+    func testAStaleCallbackFromAPreviousSessionCannotAliasTheCurrentOne() {
+        let rig = makeRig()
+        rig.controller.handle(.activate(.timed(seconds: 1800)))  // epoch 1
+        rig.controller.handle(.deactivate)
+        rig.controller.handle(.activate(.timed(seconds: 1800)))  // epoch 2
+
+        // A callback the first session left in flight.
+        rig.controller.handle(.schedulerExpired(epoch: 1))
+        rig.controller.handle(.engineTerminated(epoch: 1))
+
+        XCTAssertTrue(rig.controller.state.isActive, "a stale epoch-1 callback ended the epoch-2 session")
+        XCTAssertEqual(rig.controller.state.epoch, 2)
+    }
+
     // MARK: - Default callbacks (exercise the no-op defaults)
 
     func testDefaultCallbacksAreExercised() {

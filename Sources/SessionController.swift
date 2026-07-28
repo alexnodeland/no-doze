@@ -19,6 +19,9 @@ final class SessionController {
     private let settings: Settings
 
     private(set) var state: AwakeState = .idle
+    /// The highest session id ever issued. Held here rather than derived from the
+    /// state, which carries none while idle — see `PlanContext.lastEpoch`.
+    private(set) var lastEpoch: UInt64 = 0
     private var batteryArmed = true
     private var expiryTimer: Cancellable?
     private var ticker: Cancellable?
@@ -57,7 +60,8 @@ final class SessionController {
             pid: pidProvider.currentPID,
             flags: settings.assertionFlags,
             batteryArmed: batteryArmed && settings.autoOffEnabled,
-            batteryLowThreshold: settings.lowBatteryThreshold
+            batteryLowThreshold: settings.lowBatteryThreshold,
+            lastEpoch: lastEpoch
         )
         let plan = TransitionPlanner.plan(state: state, event: event, context: context)
         apply(plan)
@@ -65,9 +69,18 @@ final class SessionController {
 
     private func apply(_ plan: Plan) {
         var spawnFailed = false
+        // `.fireEnded` is *planned* mid-list but must be *delivered* after the state
+        // commit: a listener that reacts to a session ending (re-offering it to a
+        // standing trigger, say) has to observe the idle state, not the one being
+        // replaced. Ordering it here rather than at the call site keeps every
+        // listener honest by construction.
+        var endedEpoch: UInt64?
         for effect in plan.effects {
             switch effect {
             case .spawn(let argv, let epoch):
+                // Burn the id even if the spawn then fails, so a failed attempt
+                // can never hand its number to the next one.
+                lastEpoch = max(lastEpoch, epoch)
                 engine.setTerminationHandler(epoch: epoch) { [unowned self] in
                     self.handle(.engineTerminated(epoch: epoch))
                 }
@@ -93,7 +106,7 @@ final class SessionController {
             case .cancelNotification(let epoch):
                 notifier.cancelEnd(epoch: epoch)
             case .fireEnded(let epoch):
-                onSessionEnded(epoch)
+                endedEpoch = epoch
             case .publishRemaining(let seconds):
                 onRemaining(seconds)
             case .notifyAutoOff:
@@ -109,9 +122,18 @@ final class SessionController {
             return
         }
         commit(plan.nextState)
+        if let endedEpoch {
+            onSessionEnded(endedEpoch)
+        }
     }
 
+    /// Publish only genuine transitions. Most events (`.tick` at 1 Hz, `.willSleep`,
+    /// stale epoch callbacks, no-op activations) plan an unchanged state, and
+    /// re-publishing those would drive a needless SwiftUI invalidation every second.
     private func commit(_ next: AwakeState) {
+        if next == state {
+            return
+        }
         state = next
         updateTicker()
         onStateChange(next)

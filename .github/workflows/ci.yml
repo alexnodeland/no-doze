@@ -42,8 +42,19 @@ jobs:
       - name: Check formatting (swift-format)
         run: just fmt-check
 
+      - name: Audit the I/O shims for regrown logic
+        run: just shim-audit
+
       - name: Test + enforce 100% coverage gate
         run: just coverage
 
-      - name: Verify release-shape build
-        run: just build
+      # The only step that runs the real /usr/bin/caffeinate. It holds assertions
+      # for a few seconds at most and always kills what it spawns, so it cannot
+      # leave the runner awake.
+      - name: Integration tests against the real caffeinate
+        run: just integration
+
+      # The dev build is arm64 only. Releases ship a universal binary, so compile
+      # both arches here rather than discovering an x86_64-only break at tag time.
+      - name: Verify release-shape build (universal)
+        run: ./build.sh --release

@@ -44,6 +44,11 @@ final class TimerScheduler: Scheduler {
         let timer = Timer.scheduledTimer(withTimeInterval: TimeInterval(seconds), repeats: true) { _ in handler() }
         return TimerCancellable(timer)
     }
+
+    func schedule(afterMilliseconds milliseconds: Int, _ handler: @escaping () -> Void) -> Cancellable {
+        let timer = Timer.scheduledTimer(withTimeInterval: TimeInterval(milliseconds) / 1000, repeats: false) { _ in handler() }
+        return TimerCancellable(timer)
+    }
 }
 
 final class SystemPIDProvider: PIDProviding {

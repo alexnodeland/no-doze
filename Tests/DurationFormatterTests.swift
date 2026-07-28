@@ -51,4 +51,34 @@ final class DurationFormatterTests: XCTestCase {
         XCTAssertEqual(DurationFormatter.pillLabel(minutes: 0), "0m")
         XCTAssertEqual(DurationFormatter.pillLabel(minutes: -5), "0m")
     }
+
+    // MARK: - Spoken forms (accessibility labels)
+
+    func testSpokenMinutesSingularAndPlural() {
+        XCTAssertEqual(DurationFormatter.spokenMinutes(1), "1 minute")
+        XCTAssertEqual(DurationFormatter.spokenMinutes(45), "45 minutes")
+        XCTAssertEqual(DurationFormatter.spokenMinutes(60), "1 hour")
+        XCTAssertEqual(DurationFormatter.spokenMinutes(120), "2 hours")
+        XCTAssertEqual(DurationFormatter.spokenMinutes(61), "1 hour 1 minute")
+        XCTAssertEqual(DurationFormatter.spokenMinutes(105), "1 hour 45 minutes")
+        XCTAssertEqual(DurationFormatter.spokenMinutes(150), "2 hours 30 minutes")
+    }
+
+    func testSpokenMinutesZeroAndNegative() {
+        XCTAssertEqual(DurationFormatter.spokenMinutes(0), "0 minutes")
+        XCTAssertEqual(DurationFormatter.spokenMinutes(-5), "0 minutes")
+    }
+
+    func testSpokenRemainingRoundsUpToTheNextMinute() {
+        XCTAssertEqual(DurationFormatter.spokenRemaining(1), "1 minute")
+        XCTAssertEqual(DurationFormatter.spokenRemaining(59), "1 minute")
+        XCTAssertEqual(DurationFormatter.spokenRemaining(60), "1 minute")
+        XCTAssertEqual(DurationFormatter.spokenRemaining(61), "2 minutes")
+        XCTAssertEqual(DurationFormatter.spokenRemaining(3600), "1 hour")
+    }
+
+    func testSpokenRemainingZeroAndNegative() {
+        XCTAssertEqual(DurationFormatter.spokenRemaining(0), "0 minutes")
+        XCTAssertEqual(DurationFormatter.spokenRemaining(-30), "0 minutes")
+    }
 }

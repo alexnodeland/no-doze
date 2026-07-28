@@ -1,0 +1,40 @@
+# logic-manifest.txt — the single source of truth for the coverage boundary.
+#
+# These are the files that make up NoDoze's pure logic core: the ONLY files
+# compiled into libNoDozeCore.dylib, and therefore the only files the hard 100%
+# region/line/function gate can see (ADR 0006).
+#
+# A file belongs here iff it makes ZERO direct calls to Process / SMAppService /
+# URLSession / UN* / IOKit / NSWorkspace / Timer / Date() / UserDefaults, and
+# contains ZERO SwiftUI/AppKit view bodies. Everything else is a shim, a view, or
+# the composition root, and is deliberately excluded.
+#
+# Read by:
+#   - test.sh            (what to compile into the coverage dylib)
+#   - coverage-gate.py   (which files MUST appear in the report — the pin that
+#                         stops the denominator shrinking silently)
+#   - CoverageManifestTests.swift (asserts the Swift-side list matches this file,
+#                         so adding a logic file without updating the manifest
+#                         fails the test suite rather than quietly going uncovered)
+#
+# Blank lines and `#` comments are ignored. One repo-relative path per line.
+
+Sources/Ports.swift
+Sources/AwakeState.swift
+Sources/Duration.swift
+Sources/DurationFormatter.swift
+Sources/CaffeinateArguments.swift
+Sources/AwakeRoute.swift
+Sources/LoginItemStatus.swift
+Sources/UpdateCheck.swift
+Sources/UpdateSchedule.swift
+Sources/BatteryPolicy.swift
+Sources/Settings.swift
+Sources/Hotkey.swift
+Sources/TriggerPolicy.swift
+Sources/TriggerCoordinator.swift
+Sources/TransitionPlanner.swift
+Sources/SessionController.swift
+Sources/SessionCoordinator.swift
+Sources/SessionDisplay.swift
+Sources/UpdatePlan.swift

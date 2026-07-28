@@ -124,3 +124,25 @@ Feature: Choose how aggressively to stay awake
       | .fullyAwake + clamshellAC   | nil     | ['-d', '-i', '-s', '-w', '4242']              |
       | .allowDisplaySleep + clamshellAC | 600 | ['-i', '-s', '-t', '600', '-w', '4242']       |
       | .allowDisplaySleep + clamshellAC | nil  | ['-i', '-s', '-w', '4242']                    |
+
+  # --- Changing the flags mid-session (TransitionPlannerTests, SessionCoordinatorTests) ---
+  # caffeinate fixes its assertions at spawn, so adopting a settings change means
+  # re-spawning. Before this, a mid-session toggle silently did nothing.
+
+  Scenario: Turning on "allow the display to sleep" during a session takes effect at once
+    Given an active session spawned with "-d -i"
+    When the user allows the display to sleep
+    Then a new caffeinate is spawned with "-i" and confirmed before the old one is stopped
+    And there is no moment with zero assertions held
+
+  Scenario: Changing the flags does not disturb the countdown
+    Given a timed session with 1200 s remaining
+    When the user changes any assertion-flag setting
+    Then the new spawn carries "-t 1200"
+    And the deadline is unchanged — only the argv differs
+
+  Scenario: Changing the flags while idle does nothing
+    Given no session is running
+    When the user changes an assertion-flag setting
+    Then no caffeinate is spawned
+    And the setting simply applies to the next session

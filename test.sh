@@ -1,7 +1,8 @@
 #!/bin/bash
 # test.sh — Build and run NoDoze's unit tests, with an optional 100% coverage export.
 #
-# The LOGIC layer (pure, deterministic) is compiled into an instrumented
+# The LOGIC layer (pure, deterministic) — the files listed in logic-manifest.txt —
+# is compiled into an instrumented
 # libNoDozeCore.dylib. The Tests/ + Tests/Fakes/ are compiled into an XCTest
 # bundle that links the dylib via `@testable import NoDozeCore`, and run with
 # `xcrun xctest`. Coverage is measured against the dylib so that ONLY logic
@@ -23,33 +24,28 @@ BUNDLE_DIR="${BUILD_DIR}/NoDozeTests.xctest"
 BUNDLE_EXEC="${BUNDLE_DIR}/Contents/MacOS/NoDozeTests"
 COV_DIR="${BUILD_DIR}/cov"
 TARGET="arm64-apple-macosx26.0"
-FIXTURES_DIR="${PROJECT_DIR}/Tests/Fixtures"
+MANIFEST="${PROJECT_DIR}/logic-manifest.txt"
 
 COVERAGE=false
 [[ "${1:-}" == "--coverage" ]] && COVERAGE=true
 
 # ─── The in-coverage logic file manifest ──────────────────────────────────────
-# Keep in sync with CoverageManifestTest (Tests/PortsFakesTests.swift) and the
-# -ignore-filename-regex below. Only these files are compiled into NoDozeCore.
-LOGIC_FILES=(
-    "Sources/Ports.swift"
-    "Sources/AwakeState.swift"
-    "Sources/Duration.swift"
-    "Sources/Preset.swift"
-    "Sources/DurationFormatter.swift"
-    "Sources/CaffeinateArguments.swift"
-    "Sources/AwakeRoute.swift"
-    "Sources/LoginItemStatus.swift"
-    "Sources/UpdateCheck.swift"
-    "Sources/BatteryPolicy.swift"
-    "Sources/Settings.swift"
-    "Sources/Hotkey.swift"
-    "Sources/TriggerPolicy.swift"
-    "Sources/TriggerCoordinator.swift"
-    "Sources/UpdateSchedule.swift"
-    "Sources/TransitionPlanner.swift"
-    "Sources/SessionController.swift"
-)
+# `logic-manifest.txt` is the single source of truth, shared with
+# scripts/coverage-gate.py and Tests/CoverageManifestTests.swift. Only the files
+# it lists are compiled into NoDozeCore, so only they can count toward the gate.
+if [ ! -f "${MANIFEST}" ]; then
+    echo "❌ Missing ${MANIFEST}"; exit 1
+fi
+LOGIC_FILES=()
+while IFS= read -r line; do
+    line="${line%%#*}"
+    line="$(echo "${line}" | xargs)"
+    [ -n "${line}" ] && LOGIC_FILES+=("${line}")
+done < "${MANIFEST}"
+
+if [ "${#LOGIC_FILES[@]}" -eq 0 ]; then
+    echo "❌ ${MANIFEST} lists no logic files"; exit 1
+fi
 
 SDK_PATH="$(xcrun --show-sdk-path)"
 XCODE_DEV="$(xcode-select -p)"
@@ -110,7 +106,14 @@ echo "🏃 Running tests..."
 echo ""
 
 # ─── Step 3: run with a unique profraw per process ────────────────────────────
-export FIXTURES_DIR
+# CoverageManifestTests reads this and asserts it matches the list compiled into
+# the tests, so a logic file can never join the dylib without being declared.
+NODOZE_LOGIC_MANIFEST="$(
+    IFS=:
+    echo "${LOGIC_FILES[*]}"
+)"
+export NODOZE_LOGIC_MANIFEST
+export NODOZE_PROJECT_DIR="${PROJECT_DIR}"
 EXIT_CODE=0
 LLVM_PROFILE_FILE="${COV_DIR}/nodoze-%p.profraw" \
     xcrun xctest "${BUNDLE_DIR}" || EXIT_CODE=$?

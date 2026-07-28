@@ -93,6 +93,21 @@ final class FakeScheduler: Scheduler {
         return handle
     }
 
+    private var debounce: (() -> Void)?
+    private(set) var debouncedMilliseconds: [Int] = []
+    private(set) var debounceHandle: FakeCancellable?
+
+    func schedule(afterMilliseconds milliseconds: Int, _ handler: @escaping () -> Void) -> Cancellable {
+        debouncedMilliseconds.append(milliseconds)
+        debounce = handler
+        let handle = FakeCancellable()
+        debounceHandle = handle
+        return handle
+    }
+
+    /// Test helper: let a pending debounce window elapse.
+    func fireDebounce() { debounce?() }
+
     func fireOneShot() { oneShot?() }
     func fireTick() { periodic?() }
 }

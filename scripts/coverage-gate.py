@@ -6,38 +6,22 @@ a hard 100.0% threshold on REGION, LINE, and FUNCTION coverage for every file in
 the report. REGION is primary: line% can read 100% while a branch is unexercised.
 
 Usage:
-    python3 scripts/coverage-gate.py .build-tests/cov/cov.json
+    python3 scripts/coverage-gate.py .build-tests/cov/cov.json [logic-manifest.txt]
 """
 
 import json
 import sys
+from pathlib import Path
 from typing import NoReturn
 
 THRESHOLD = 100.0
 
-# The logic files that carry executable coverage regions. Ports.swift is in the
-# coverage dylib too but contains only declarations (no regions), so it does not
-# appear in the report. This set is the manifest pin (ADR 0006): if a file is
-# silently dropped from the dylib it goes missing here and the gate fails, rather
-# than quietly shrinking the denominator. Keep in sync with test.sh's LOGIC_FILES.
-REQUIRED_FILES = {
-    "AwakeRoute.swift",
-    "AwakeState.swift",
-    "BatteryPolicy.swift",
-    "CaffeinateArguments.swift",
-    "Duration.swift",
-    "DurationFormatter.swift",
-    "Hotkey.swift",
-    "LoginItemStatus.swift",
-    "Preset.swift",
-    "SessionController.swift",
-    "Settings.swift",
-    "TransitionPlanner.swift",
-    "TriggerCoordinator.swift",
-    "TriggerPolicy.swift",
-    "UpdateCheck.swift",
-    "UpdateSchedule.swift",
-}
+DEFAULT_MANIFEST = Path(__file__).resolve().parent.parent / "logic-manifest.txt"
+
+# Ports.swift is compiled into the dylib but declares only protocols and value
+# types — no executable regions — so it never appears in the coverage report and
+# is exempt from the required-files pin below.
+REGIONLESS_FILES = {"Ports.swift"}
 
 
 def fail(msg: str) -> NoReturn:
@@ -45,10 +29,34 @@ def fail(msg: str) -> NoReturn:
     sys.exit(1)
 
 
+def required_files(manifest: Path) -> set[str]:
+    """The logic files that must each show up in the report.
+
+    This is the manifest pin (ADR 0006): if a file is silently dropped from the
+    dylib invocation it goes missing here and the gate fails, rather than quietly
+    shrinking the denominator and reporting a green 100%.
+    """
+    try:
+        raw = manifest.read_text(encoding="utf-8")
+    except OSError as exc:
+        fail(f"cannot read logic manifest {manifest}: {exc}")
+
+    names = set()
+    for line in raw.splitlines():
+        entry = line.split("#", 1)[0].strip()
+        if entry:
+            names.add(Path(entry).name)
+    if not names:
+        fail(f"logic manifest {manifest} lists no files")
+    return names - REGIONLESS_FILES
+
+
 def main() -> None:
-    if len(sys.argv) != 2:
-        fail("usage: coverage-gate.py <cov.json>")
+    if len(sys.argv) not in (2, 3):
+        fail("usage: coverage-gate.py <cov.json> [logic-manifest.txt]")
     path = sys.argv[1]
+    manifest = Path(sys.argv[2]) if len(sys.argv) == 3 else DEFAULT_MANIFEST
+    expected = required_files(manifest)
 
     try:
         with open(path, encoding="utf-8") as handle:
@@ -86,7 +94,7 @@ def main() -> None:
             worst.append(short)
 
     print()
-    missing = REQUIRED_FILES - seen
+    missing = expected - seen
     if missing:
         fail(f"required logic file(s) absent from coverage report (silently dropped?): {', '.join(sorted(missing))}")
     if not all_ok:

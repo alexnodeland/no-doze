@@ -35,3 +35,67 @@ Feature: In-app updates
     Given an update is available
     And "install automatically" is off
     Then NoDoze waits for the user to click rather than relaunching unprompted
+
+  # --- What the installer will and will not accept (UpdatePlanTests) ----------
+  # The installer replaces the running application and rm -rf's the old bundle,
+  # so these are the checks standing between a release feed and that command.
+
+  Scenario Outline: A download is vetted before anything is fetched
+    Given a release advertises the asset "<url>"
+    When the installer validates it
+    Then the outcome is "<verdict>"
+
+    Examples:
+      | url                                                      | verdict        |
+      | https://github.com/a/releases/download/v1/NoDoze.zip     | accepted       |
+      | https://objects.githubusercontent.com/x/NoDoze.zip       | accepted       |
+      | http://github.com/a/NoDoze.zip                           | insecureScheme |
+      | https://evil.example.com/NoDoze.zip                      | unexpectedHost |
+      | https://github.com.evil.example/NoDoze.zip               | unexpectedHost |
+      | https://github.com/a/installer.dmg                       | notAZipAsset   |
+      | file:///tmp/NoDoze.zip                                   | malformedURL   |
+
+  Scenario: The swap command refuses a path it cannot safely quote
+    Given the installed bundle path contains a quote, backtick, "$", or shell metacharacter
+    When the installer builds the bundle-swap command
+    Then no command is produced and the install fails loudly
+    And no interpolated "rm -rf" is ever executed against an unvetted path
+
+  Scenario: The swap command waits for the old process before replacing anything
+    Given a valid staged bundle and installed path
+    When the bundle-swap command is built
+    Then it waits for the running process id to exit before the "rm -rf"
+    And it then moves the staged bundle into place, clears quarantine, and relaunches
+
+  Scenario: Vetting the download is not the same as authenticating it
+    Given the download passed validation
+    Then integrity still rests on HTTPS and GitHub, not on a signature (ADR 0018)
+    And this is a documented, accepted limitation until notarization and Sparkle land
+
+  # --- Verifying what was downloaded (UpdatePlanTests) ------------------------
+
+  Scenario: The downloaded asset must match the digest the release published
+    Given the release lists the asset digest "sha256:<hex>"
+    When the download completes
+    Then its SHA-256 is computed and compared against that digest
+    And a mismatch aborts the install before anything is unpacked
+
+  Scenario Outline: A digest that cannot be trusted fails closed
+    Given the release advertises the digest "<digest>"
+    When the installer prepares to download
+    Then it refuses with "<verdict>" before fetching anything
+
+    Examples:
+      | digest              | verdict                    |
+      | (absent)            | missingDigest              |
+      | deadbeef            | malformedDigest            |
+      | sha256:tooshort     | malformedDigest            |
+      | md5:<32 hex>        | unsupportedDigestAlgorithm |
+      | sha512:<hex>        | unsupportedDigestAlgorithm |
+
+  Scenario: A matching digest is integrity, not authenticity
+    Given the digest matched
+    Then a corrupted, truncated, or post-publication-swapped asset is rejected
+    But the digest and the payload come from the same origin
+    And a compromised publishing account could supply a matching pair
+    And real authenticity still awaits the signature in ADR 0018's follow-up

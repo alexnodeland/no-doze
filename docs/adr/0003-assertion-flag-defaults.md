@@ -53,4 +53,4 @@ Indefinite mode omits `-t`; every argv always ends `-w <live PID>` ([ADR 0001](0
 ### Follow-ups
 - Implies `CaffeinateArgumentsTests` cover every flag permutation (`-d -i`, `-i`, `+-s`) to exact argv, plus the `-t`-present/`-t`-absent paths, each ending `-w <pid>`.
 - v2 Advanced section to introduce `-m` (disk-idle) and `-u` (turn display on) behind explicit toggles with AC-only labelling where applicable.
-- No default ever emits `-s`; a `CoverageManifestTest`-adjacent assertion can pin that the default `AssertionFlags` produces `-d -i` and nothing stronger.
+- No default ever emits `-s`; a `CoverageManifestTests`-adjacent assertion can pin that the default `AssertionFlags` produces `-d -i` and nothing stronger.

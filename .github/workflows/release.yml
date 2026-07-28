@@ -16,6 +16,15 @@ permissions:
 jobs:
   build-and-release:
     runs-on: macos-26
+    # Job-level so the `if:` guards below are evaluated against a context that is
+    # unambiguously in scope. Declaring these inside the guarded step itself makes
+    # the condition depend on env the step has not established yet.
+    env:
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      NOTARIZE_APPLE_ID: ${{ secrets.NOTARIZE_APPLE_ID }}
+      NOTARIZE_PASSWORD: ${{ secrets.NOTARIZE_PASSWORD }}
+      NOTARIZE_TEAM_ID: ${{ secrets.NOTARIZE_TEAM_ID }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -31,9 +40,6 @@ jobs:
 
       - name: Import signing certificate
         if: env.APPLE_CERTIFICATE != ''
-        env:
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
         run: |
           CERT_PATH="$RUNNER_TEMP/certificate.p12"
           KEYCHAIN_PATH="$RUNNER_TEMP/build.keychain-db"
@@ -48,10 +54,6 @@ jobs:
 
       - name: Setup notarization profile
         if: env.NOTARIZE_APPLE_ID != ''
-        env:
-          NOTARIZE_APPLE_ID: ${{ secrets.NOTARIZE_APPLE_ID }}
-          NOTARIZE_PASSWORD: ${{ secrets.NOTARIZE_PASSWORD }}
-          NOTARIZE_TEAM_ID: ${{ secrets.NOTARIZE_TEAM_ID }}
         run: |
           xcrun notarytool store-credentials "NoDoze-Notarize" \
             --apple-id "$NOTARIZE_APPLE_ID" \

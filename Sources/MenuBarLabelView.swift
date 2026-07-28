@@ -15,6 +15,6 @@ struct MenuBarLabelView: View {
                     .font(.caption2.monospacedDigit())
             }
         }
-        .accessibilityLabel(model.isActive ? "NoDoze: awake" : "NoDoze: off")
+        .accessibilityLabel(model.menuAccessibilityLabel)
     }
 }

@@ -132,7 +132,6 @@ Instead of the controller imperatively calling ports in some hand-written order,
    │  AwakeState.swift           AwakeState / AwakeMode / MonoInstant / Effect   │
    │  CaffeinateArguments.swift  pure argv builder + AssertionFlags             │
    │  Duration.swift             clamp(<=0 -> nil), add, cap                     │
-   │  Preset.swift               preset <-> seconds <-> label, validation        │
    │  DurationFormatter.swift    defensive mm:ss / h:mm:ss, coarse label         │
    │  AwakeRoute.swift           parse(URL) -> Route ; effect(for:) -> RouteEffect│
    │  Settings.swift             model + migration over KeyValueStore            │
@@ -157,7 +156,7 @@ Instead of the controller imperatively calling ports in some hand-written order,
 
 **Boundary rule.** A file is in-coverage **iff** it makes **zero** direct calls to `Process` / `SMAppService` / `URLSession` / `UN*` / IOKit / `NSWorkspace` / `Timer` / `Date()` / `UserDefaults`, and contains **zero** SwiftUI/AppKit view bodies. **Shim-audit rule:** an io-shim may contain no branch with logic (`if` / `guard`-with-logic / `??` / multi-arm `switch`) — any such branch must be lifted into a tested pure function. `LoginItemStatus.resolve` and the `TransitionPlanner` exist precisely to honour this rule.
 
-The release build (`build.sh`, `-O`, no coverage flags) compiles **all** files, so nothing is uncompiled in production. A `CoverageManifestTest` pins the exact in-coverage file list so a file accidentally added to the dylib invocation cannot silently change the coverage denominator.
+The release build (`build.sh`, `-O`, no coverage flags) compiles **all** files, so nothing is uncompiled in production. `CoverageManifestTests` pins the exact in-coverage file list so a file accidentally added to the dylib invocation cannot silently change the coverage denominator.
 
 ---
 
@@ -229,7 +228,7 @@ The release build (`build.sh`, `-O`, no coverage flags) compiles **all** files, 
 | # | Feature | Notes |
 |---|---|---|
 | F1 | On/off **toggle** | Left-click popover; right-click menu; `nodoze://toggle`. Bare toggle activates **indefinite** (chosen default). |
-| F2 | **Presets** 5 / 10 / 15 / 30 min, 1 / 2 / 4 hr | User-reorderable is v2; the set is fixed in v1. |
+| F2 | **Quick durations** | Defaults 5 / 10 / 15 / 30 min, 1 / 2 / 4 hr. Fixed in v1; user-editable since v0.3.1 (`Settings.presetMinutes`, normalized on read and write). |
 | F3 | **Custom duration** | Minutes input; clamped `> 0`. |
 | F4 | **Indefinite** mode | No `-t`; runs until stopped / battery / quit. |
 | F5 | **Live countdown** | `mm:ss` / `h:mm:ss` in the popover via `TimelineView(.periodic)`; coarse `9m` in the menu bar, throttled. |
@@ -337,7 +336,7 @@ Coverage is enforced by instrumenting **only the logic files** into `libNoDozeCo
 
 **Pipeline** (`test.sh --coverage`):
 
-1. Compile the 14 logic files with `-profile-generate -profile-coverage-mapping -enable-testing -emit-library -emit-module -module-name NoDozeCore` into `.build-tests/libNoDozeCore.dylib`. The coverage **map** lives in this dylib → `llvm-cov` is pointed here, not at the `.xctest`.
+1. Compile the logic files listed in `logic-manifest.txt` with `-profile-generate -profile-coverage-mapping -enable-testing -emit-library -emit-module -module-name NoDozeCore` into `.build-tests/libNoDozeCore.dylib`. The coverage **map** lives in this dylib → `llvm-cov` is pointed here, not at the `.xctest`.
 2. Compile `Tests/*.swift` + `Tests/Fakes/*.swift` into an instrumented `.xctest` bundle linking the dylib (`-I/-L .build-tests -lNoDozeCore`, XCTest framework + `-lXCTestSwiftSupport`, `-Xlinker -bundle`, rpaths). `-I "$PLATFORM/usr/lib"` is mandatory or `XCTAssert*` macros do not resolve.
 3. **Write `Contents/Info.plist`** into the bundle (a `swiftc`-built `.xctest` has none, and `xcrun xctest` fails with a misleading "executable couldn't be located" without it).
 4. Run with `LLVM_PROFILE_FILE=.build-tests/cov/nodoze-%p.profraw xcrun xctest …`.
@@ -345,7 +344,7 @@ Coverage is enforced by instrumenting **only the logic files** into `libNoDozeCo
 6. `xcrun llvm-cov export libNoDozeCore.dylib -instr-profile=… -ignore-filename-regex='(Tests/|CaffeinateEngine\.swift|SystemServices\.swift|PowerObserver\.swift|LoginItem\.swift|ReleaseChecker\.swift|Notifier\.swift|NoDozeApp\.swift|.*View\.swift|AppViewModel\.swift)' -summary-only > cov.json`. (Primary exclusion is that the shims are never compiled into the dylib; the regex is belt-and-suspenders and is anchored so a future logic file like `PreviewModel.swift` is **not** silently excluded.)
 7. `scripts/coverage-gate.py cov.json` (`THRESHOLD = 100.0`): fail unless every file's **region**, **line**, and **function** percentages are each `100.0`; region is primary (line% can read 100 while a branch is unexercised).
 
-**Honest exclusion statement.** The gate covers only the 14 logic files. Excluded: `@main`, 4 SwiftUI views, the `AppViewModel` bridge, and 6 io-shims — because under `xcrun xctest` there is no headless event loop for SwiftUI/AppKit, and the shims perform real or environment-mutating syscalls (spawning `caffeinate` would literally keep the CI runner awake; `SMAppService` mutates real login state; `URLSession` hits the network). What makes 100% honest: **every decision that could live in a shim is lifted into a pure, in-coverage file** (`TransitionPlanner` for ordering/handoff/dedup/reconciliation/start-failure, `LoginItemStatus.resolve` for status mapping, `BatteryPolicy` for hysteresis, `AwakeRoute.effect` for dispatch). The shims are reduced to literal effect interpreters with zero branches, enforced by the shim-audit rule and `CoverageManifestTest`.
+**Honest exclusion statement.** The gate covers only the logic files listed in `logic-manifest.txt`. Excluded: `@main`, 4 SwiftUI views, the `AppViewModel` bridge, and 6 io-shims — because under `xcrun xctest` there is no headless event loop for SwiftUI/AppKit, and the shims perform real or environment-mutating syscalls (spawning `caffeinate` would literally keep the CI runner awake; `SMAppService` mutates real login state; `URLSession` hits the network). What makes 100% honest: **every decision that could live in a shim is lifted into a pure, in-coverage file** (`TransitionPlanner` for ordering/handoff/dedup/reconciliation/start-failure, `LoginItemStatus.resolve` for status mapping, `BatteryPolicy` for hysteresis, `AwakeRoute.effect` for dispatch). The shims are reduced to literal effect interpreters with zero branches, enforced by the shim-audit rule and `CoverageManifestTests`.
 
 ---
 
@@ -381,7 +380,7 @@ Coverage is enforced by instrumenting **only the logic files** into `libNoDozeCo
 | Battery threshold flapping | `BatteryPolicy` hysteresis (re-arm only above `low + margin`) |
 | Naive timer formatter prints `00:-5` | Defensive `DurationFormatter` with a tested negative-clamp branch |
 | `.xctest` from `swiftc` lacks `Info.plist` | `test.sh` writes the plist; gate asserts a `.profraw` exists |
-| "100% coverage" hides untested risky surface | Risky decisions lifted into the pure planner; shim-audit + `CoverageManifestTest` |
+| "100% coverage" hides untested risky surface | Risky decisions lifted into the pure planner; shim-audit + `CoverageManifestTests` |
 | Over-claiming Caffeinated parity | Honest framing; clamshell limit in the README's first paragraph |
 | Liquid Glass narrows reach (macOS 26 only) | Accepted trade-off (signed off); `LSMinimumSystemVersion 26.0` |
 
@@ -390,7 +389,7 @@ Coverage is enforced by instrumenting **only the logic files** into `libNoDozeCo
 ## 12. Rollout
 
 1. **Planning** (this RFC + ADRs + acceptance features) — *done at acceptance.*
-2. **Logic core, TDD to 100%** — `Ports`, `AwakeState`, `Duration`, `Preset`, `DurationFormatter`, `CaffeinateArguments`, `AwakeRoute`, `LoginItemStatus`, `UpdateCheck`, `BatteryPolicy`, `Settings`, `TransitionPlanner`, `SessionController` + `Fakes`.
+2. **Logic core, TDD to 100%** — `Ports`, `AwakeState`, `Duration`, `DurationFormatter`, `CaffeinateArguments`, `AwakeRoute`, `LoginItemStatus`, `UpdateCheck`, `BatteryPolicy`, `Settings`, `TransitionPlanner`, `SessionController` + `Fakes`.
 3. **Shims** — `CaffeinateEngine`, `SystemServices`, `PowerObserver`, `LoginItem`, `ReleaseChecker`, `Notifier`.
 4. **Views + `@main`** — `AppViewModel`, `MenuBarLabelView`, `PopoverView`, `SettingsView`, `NoDozeApp`.
 5. **Green** — `just check` passes locally (lint + format + tests + 100% gate) and `just build` produces `build/NoDoze.app`.
