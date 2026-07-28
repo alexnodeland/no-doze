@@ -20,7 +20,9 @@
 
 ## ✨ Features
 
-☕️ **Stay awake** — Keep your Mac awake **indefinitely** or for a **preset** (5 / 10 / 15 / 30 min, 1 / 2 / 4 hr) or **custom** duration, from a menu-bar popover with a **live countdown**. One click to stop; **add time** to a running session.
+☕️ **Stay awake** — Keep your Mac awake **indefinitely**, for one of your **quick durations**, or for a **custom** duration, from a menu-bar popover with a **live countdown**. One click to stop; **add time** to a running session (capped at 24 hours).
+
+⏳ **Your durations, not ours** — The quick-duration pills are yours to edit: start from the 5 / 10 / 15 / 30 min, 1 / 2 / 4 hr defaults, then add, remove, or reset them in Settings.
 
 🛡️ **Safe by construction** — Every `caffeinate` is spawned with `-w <NoDoze's PID>`, so if NoDoze ever crashes or is force-quit, macOS releases the assertion within ~2 seconds. No orphaned process keeping your Mac awake until reboot.
 

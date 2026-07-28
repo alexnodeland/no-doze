@@ -193,6 +193,37 @@ final class SessionControllerTests: XCTestCase {
         XCTAssertEqual(rig.controller.state, .idle)
     }
 
+    // MARK: - State publication
+
+    func testStateIsPublishedOnlyOnRealTransitions() {
+        let rig = makeRig()
+        var published: [AwakeState] = []
+        rig.controller.onStateChange = { published.append($0) }
+
+        rig.controller.handle(.activate(.timed(seconds: 1800)))  // idle → awakeUntil
+        rig.scheduler.fireTick()  // no transition
+        rig.scheduler.fireTick()  // no transition
+        rig.controller.handle(.willSleep)  // no transition
+        rig.controller.handle(.schedulerExpired(epoch: 99))  // stale epoch, no transition
+        rig.controller.handle(.deactivate)  // awakeUntil → idle
+        rig.controller.handle(.deactivate)  // already idle, no transition
+
+        XCTAssertEqual(published.count, 2)
+        XCTAssertEqual(published.last, .idle)
+    }
+
+    func testReactivatingIndefiniteWhileIndefiniteDoesNotRepublish() {
+        let rig = makeRig()
+        var published: [AwakeState] = []
+        rig.controller.handle(.activate(.indefinite))
+        rig.controller.onStateChange = { published.append($0) }
+
+        rig.controller.handle(.activate(.indefinite))
+
+        XCTAssertEqual(published, [])
+        XCTAssertEqual(rig.engine.startCalls.count, 1)
+    }
+
     // MARK: - Default callbacks (exercise the no-op defaults)
 
     func testDefaultCallbacksAreExercised() {

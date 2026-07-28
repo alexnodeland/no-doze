@@ -76,6 +76,14 @@ Feature: Keep the Mac awake for a timed or indefinite session
     And the menu-bar glyph never shows "cup.and.saucer.fill"
     And the menu-bar glyph stays the empty cup "cup.and.saucer"
 
+  Scenario: A failed start is visible to the user, not just to the controller
+    Given the engine exits immediately at spawn so start returns false
+    When the user activates a session
+    Then surfaceError reaches the view model, which publishes startFailed
+    And the popover shows "Couldn't start caffeinate. Try again."
+    And any optimistically-displayed remaining time is reset to zero
+    And the message clears the moment the user next asks for a session
+
   # --- F1 default behaviour / SessionControllerTests: bare toggle ----------
 
   Scenario: A bare toggle from idle activates an indefinite session

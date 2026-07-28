@@ -221,6 +221,39 @@ final class TransitionPlannerTests: XCTestCase {
         )
     }
 
+    func testExtendCannotPushASessionPastTheMaximum() {
+        let nearMax = Duration.maxSeconds - 60
+        let result = plan(awakeUntil(remaining: nearMax, epoch: 5), .extend(seconds: 3600))
+
+        XCTAssertEqual(
+            result.effects.first,
+            .spawn(argv: ["-d", "-i", "-t", String(Duration.maxSeconds), "-w", "4242"], epoch: 6)
+        )
+        XCTAssertTrue(result.effects.contains(.armScheduler(seconds: Duration.maxSeconds, epoch: 6)))
+        XCTAssertTrue(result.effects.contains(.scheduleNotification(seconds: Duration.maxSeconds, epoch: 6)))
+    }
+
+    func testRepeatedExtendsSaturateAtTheMaximumRatherThanAccumulating() {
+        var state = awakeUntil(remaining: Duration.maxSeconds, epoch: 1)
+        for _ in 0..<3 {
+            state = plan(state, .extend(seconds: Duration.maxSeconds)).nextState
+        }
+        guard case .awakeUntil(let deadline, _, _) = state else {
+            return XCTFail("expected a timed session")
+        }
+        XCTAssertEqual(deadline.secondsRemaining(since: MonoInstant(nanos: 0)), Duration.maxSeconds)
+    }
+
+    func testExtendOfAnAlreadyExpiredDeadlineStartsFromZeroRemaining() {
+        // Monotonic-remaining is clamped at zero, so extending a session whose
+        // deadline has passed grants exactly the extension — never a negative base.
+        let result = plan(awakeUntil(remaining: 0, epoch: 5, now: 0), .extend(seconds: 300), ctx(now: 900))
+        XCTAssertEqual(
+            result.effects.first,
+            .spawn(argv: ["-d", "-i", "-t", "300", "-w", "4242"], epoch: 6)
+        )
+    }
+
     // MARK: - Tick
 
     func testTickFromIdleIsNoOp() {

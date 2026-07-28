@@ -13,6 +13,9 @@ final class AppViewModel: ObservableObject {
     @Published private(set) var isTimed = false
     @Published private(set) var remainingSeconds = 0
     @Published private(set) var updateState: UpdatePhase = .idle
+    /// Set when a `caffeinate` spawn fails start-confirmation (ADR 0013), so the UI
+    /// can say so instead of silently staying idle. Cleared on the next intent.
+    @Published private(set) var startFailed = false
     @Published var launchAtLogin = false
     @Published var appearance: Appearance
     @Published var presetMinutes: [Int]
@@ -63,6 +66,17 @@ final class AppViewModel: ObservableObject {
 
         controller.onStateChange = { [weak self] state in self?.render(state) }
         controller.onRemaining = { [weak self] seconds in self?.remainingSeconds = seconds }
+        controller.onError = { [weak self] in
+            self?.startFailed = true
+            self?.remainingSeconds = 0
+        }
+        // A session that ends on its own (expiry, or the child dying) leaves any
+        // still-standing automatic trigger unserved, so re-offer it the session.
+        // Deferred by one turn because `.fireEnded` is applied before the state
+        // commit that clears `isActive`.
+        controller.onSessionEnded = { [weak self] _ in
+            Task { @MainActor in self?.evaluateTriggers() }
+        }
 
         powerObserver.onWillSleep = { [weak self] in self?.controller.handle(.willSleep) }
         powerObserver.onDidWake = { [weak self] in self?.controller.handle(.didWake) }
@@ -148,14 +162,16 @@ final class AppViewModel: ObservableObject {
 
     // MARK: - Intents
 
+    /// The trigger bookkeeping is settled *before* the controller runs: ending a
+    /// session synchronously re-evaluates triggers, which would otherwise see stale
+    /// state and immediately re-activate what the user just turned off.
     func toggle() {
-        let wasActive = isActive
-        controller.handle(.toggle)
-        if wasActive {
+        if isActive {
             triggers.manualDeactivated(demand: currentDemand)
         } else {
             recordManualActivation(.indefinite)
         }
+        controller.handle(.toggle)
     }
 
     func activateIndefinite() {
@@ -163,14 +179,8 @@ final class AppViewModel: ObservableObject {
         controller.handle(.activate(.indefinite))
     }
 
-    func activate(_ preset: Preset) {
-        remainingSeconds = preset.seconds ?? 0
-        recordManualActivation(preset.mode)
-        controller.handle(.activate(preset.mode))
-    }
-
     func activateCustom(minutes: Int) {
-        guard let seconds = Preset.customMinutes(minutes) else { return }
+        guard let seconds = Duration.minutesToSeconds(minutes) else { return }
         remainingSeconds = seconds
         recordManualActivation(.timed(seconds: seconds))
         controller.handle(.activate(.timed(seconds: seconds)))
@@ -207,6 +217,7 @@ final class AppViewModel: ObservableObject {
     }
 
     private func recordManualActivation(_ mode: AwakeMode) {
+        startFailed = false
         triggers.manualActivated()
         settings.lastSession = mode
     }

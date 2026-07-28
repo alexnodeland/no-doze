@@ -111,7 +111,13 @@ final class SessionController {
         commit(plan.nextState)
     }
 
+    /// Publish only genuine transitions. Most events (`.tick` at 1 Hz, `.willSleep`,
+    /// stale epoch callbacks, no-op activations) plan an unchanged state, and
+    /// re-publishing those would drive a needless SwiftUI invalidation every second.
     private func commit(_ next: AwakeState) {
+        if next == state {
+            return
+        }
         state = next
         updateTicker()
         onStateChange(next)

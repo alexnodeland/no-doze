@@ -30,7 +30,7 @@ final class UpdateCheckTests: XCTestCase {
     }
 
     func testPickUpdateAvailableWithDownload() {
-        let release = GitHubRelease(tagName: "v1.1.0", htmlURL: "https://h", zipAssetURL: "https://zip")
+        let release = GitHubRelease(tagName: "v1.1.0", zipAssetURL: "https://zip")
         let info = UpdateCheck.pickUpdate(current: "1.0.0", release: release)
         XCTAssertTrue(info.isAvailable)
         XCTAssertEqual(info.version, "v1.1.0")
@@ -38,19 +38,19 @@ final class UpdateCheckTests: XCTestCase {
     }
 
     func testPickUpdateNotAvailableWhenEqual() {
-        let release = GitHubRelease(tagName: "1.2.0", htmlURL: "https://h", zipAssetURL: "https://zip")
+        let release = GitHubRelease(tagName: "1.2.0", zipAssetURL: "https://zip")
         let info = UpdateCheck.pickUpdate(current: "1.2.0", release: release)
         XCTAssertFalse(info.isAvailable)
         XCTAssertNil(info.downloadURL)
     }
 
     func testPickUpdateNotAvailableWhenOlder() {
-        let release = GitHubRelease(tagName: "1.1.0", htmlURL: "https://h", zipAssetURL: "https://zip")
+        let release = GitHubRelease(tagName: "1.1.0", zipAssetURL: "https://zip")
         XCTAssertFalse(UpdateCheck.pickUpdate(current: "1.2.0", release: release).isAvailable)
     }
 
     func testPickUpdateNewerButNoZipAsset() {
-        let release = GitHubRelease(tagName: "2.0.0", htmlURL: "https://h", zipAssetURL: nil)
+        let release = GitHubRelease(tagName: "2.0.0", zipAssetURL: nil)
         let info = UpdateCheck.pickUpdate(current: "1.0.0", release: release)
         XCTAssertTrue(info.isAvailable)
         XCTAssertNil(info.downloadURL)

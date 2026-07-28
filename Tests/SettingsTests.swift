@@ -183,6 +183,14 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(Settings(store: store).presetMinutes, [5, 30])
     }
 
+    func testPresetMinutesGetterNormalizesAForeignWrite() {
+        // The store is writable from outside the app (`defaults write`, an older
+        // build, a preferences sync), and the views key their ForEach on the value.
+        let store = FakeKeyValueStore()
+        store.set("60,5,5,30,60", forKey: "presetMinutes")
+        XCTAssertEqual(Settings(store: store).presetMinutes, [5, 30, 60])
+    }
+
     func testNormalizePresetMinutes() {
         XCTAssertEqual(Settings.normalizePresetMinutes([60, 5, 5, -1, 0, 30]), [5, 30, 60])
         XCTAssertEqual(Settings.normalizePresetMinutes([]), [])

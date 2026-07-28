@@ -132,15 +132,17 @@ final class Settings {
 
     /// User-configurable quick-duration presets, in minutes (shown as menu pills).
     /// Absent → the defaults; explicitly emptied → `[]`.
+    ///
+    /// The getter normalizes as well as the setter: the store is writable from
+    /// outside the app (`defaults write`, a preferences sync, an older build), and
+    /// the views key their `ForEach` on the minutes value — a duplicate would be a
+    /// duplicate SwiftUI identity.
     var presetMinutes: [Int] {
         get {
             guard let raw = store.string(forKey: Key.presetMinutes) else {
                 return Settings.defaultPresetMinutes
             }
-            if raw.isEmpty {
-                return []
-            }
-            return raw.split(separator: ",").compactMap { Int($0) }.filter { $0 > 0 }
+            return Settings.normalizePresetMinutes(raw.split(separator: ",").compactMap { Int($0) })
         }
         set {
             let normalized = Settings.normalizePresetMinutes(newValue)

@@ -74,7 +74,6 @@ protocol UpdateInstalling: AnyObject {
 /// A minimal GitHub Release used by the synchronous update decision (ADR 0009 logic).
 struct GitHubRelease: Equatable {
     let tagName: String
-    let htmlURL: String
     /// Download URL of the universal `.zip` asset, if present.
     let zipAssetURL: String?
 }

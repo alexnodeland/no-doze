@@ -53,6 +53,28 @@ Feature: Add time to a running timed session
     And a new expiry notification is scheduled for 800 s under epoch e+1
     And the expiry notification still fires exactly once for the session
 
+  # --- Extend shares the 24-hour session ceiling (TransitionPlannerTests) ---
+
+  Scenario: Extending cannot push a session past the 24-hour ceiling
+    Given the state is "awakeUntil" with 86340 s (24 h less a minute) of monotonic-remaining at now
+    When the user extends by 3600 s
+    Then the new remaining is computed through Duration.add, not raw addition
+    And the result saturates at Duration.maxSeconds (86400) rather than reaching 89940
+    And the spawn argv carries "-t 86400"
+    And the scheduler and expiry notification are armed for 86400 s
+
+  Scenario: Repeated extends saturate rather than accumulating without bound
+    Given the state is "awakeUntil" with Duration.maxSeconds of monotonic-remaining
+    When the user extends by Duration.maxSeconds three times in a row
+    Then the remaining after each extend is still exactly Duration.maxSeconds
+    And no `-t` value larger than the documented ceiling ever reaches caffeinate
+
+  Scenario: Extending a session whose deadline has already passed grants only the extension
+    Given the state is "awakeUntil" whose deadline is 900 s in the past at now
+    When the user extends by 300 s
+    Then monotonic-remaining reads as 0, never negative
+    And the new remaining is exactly 300 s
+
   # --- Extend on an indefinite session is a no-op (TransitionPlannerTests, SessionControllerTests) ---
 
   Scenario: Extend on an indefinite session leaves the engine untouched

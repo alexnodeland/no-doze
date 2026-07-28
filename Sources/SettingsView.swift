@@ -72,6 +72,7 @@ struct SettingsView: View {
                                 .background(Color.primary.opacity(0.08), in: Capsule())
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel("Remove \(DurationFormatter.spokenMinutes(minutes))")
                         }
                     }
                     .frame(maxWidth: .infinity)

@@ -43,16 +43,22 @@ A thin `Makefile` mirrors these (ADR 0005).
 
 A file is **in coverage** iff it makes ZERO direct calls to `Process` /
 `SMAppService` / `URLSession` / `UN*` / IOKit / `NSWorkspace` / `Timer` / `Date()` /
-`UserDefaults` and contains ZERO SwiftUI/AppKit view bodies. The exact in-coverage
-file list is the `LOGIC_FILES` array in `test.sh` and is pinned by
-`CoverageManifestTest`. If you add a logic file, add it to BOTH. If you add a shim,
-keep it **zero-branch** (any branch with logic must be lifted into a tested pure
-function — see `LoginItemStatus.resolve`).
+`UserDefaults` and contains ZERO SwiftUI/AppKit view bodies.
+
+[`logic-manifest.txt`](logic-manifest.txt) is the **single source of truth** for
+that list. It is read by `test.sh` (what to compile into the coverage dylib), by
+`scripts/coverage-gate.py` (which files must appear in the report), and by
+`Tests/CoverageManifestTests.swift`, which pins its own copy against it AND asserts
+that **every** file in `Sources/` is either in the manifest or in an explicit
+`declaredExclusions` entry with a stated reason. So: adding a Swift file to
+`Sources/` fails the suite until you classify it. If you add a shim, keep it
+**zero-branch** (any branch with logic must be lifted into a tested pure function —
+see `LoginItemStatus.resolve`).
 
 ## Key gotchas
 
 - **Two compilations of logic files.** The release build compiles them as part of
-  the app module; `test.sh` compiles ONLY the logic files into `libNoDozeCore.dylib`
+  the app module; `test.sh` compiles ONLY the manifest's files into `libNoDozeCore.dylib`
   (with `-enable-testing`) and the tests `@testable import NoDozeCore`. Logic files
   must therefore not reference any shim/view type.
 - **`.xctest` needs an `Info.plist`.** A `swiftc`-built bundle has none; `test.sh`

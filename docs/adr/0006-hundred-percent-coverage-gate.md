@@ -15,12 +15,12 @@ Two empirically-reproduced gotchas shape the pipeline: a `swiftc`-built `.xctest
 
 ## Decision
 
-`test.sh --coverage` instruments **only the 14 logic files** into `libNoDozeCore.dylib`:
+`test.sh --coverage` instruments **only the logic files listed in `logic-manifest.txt`** into `libNoDozeCore.dylib`:
 
 ```
 swiftc -profile-generate -profile-coverage-mapping -enable-testing \
   -emit-library -emit-module -module-name NoDozeCore \
-  -o .build-tests/libNoDozeCore.dylib  Sources/<14 logic files>
+  -o .build-tests/libNoDozeCore.dylib  Sources/<the files in logic-manifest.txt>
 ```
 
 The coverage **map** lives in the dylib, so `llvm-cov` is pointed at the dylib, never the `.xctest`. The test bundle is compiled instrumented, linked against the dylib (`-I/-L .build-tests -lNoDozeCore`, XCTest + `-lXCTestSwiftSupport`, `-Xlinker -bundle`); `test.sh` then **writes `Contents/Info.plist`** into the bundle (gotcha #1). Tests run as `LLVM_PROFILE_FILE=.build-tests/cov/nodoze-%p.profraw xcrun xctest …`.
@@ -33,7 +33,7 @@ xcrun llvm-cov export .build-tests/libNoDozeCore.dylib -instr-profile=… \
   -summary-only > .build-tests/cov/cov.json
 ```
 
-`scripts/coverage-gate.py cov.json` sets `THRESHOLD = 100.0` and **fails CI unless every included file is 100% region AND line AND function**. **Region is primary** — line% can read 100 while a branch is unexercised. A `CoverageManifestTest` pins the exact in-coverage file list so the denominator cannot drift silently.
+`scripts/coverage-gate.py cov.json` sets `THRESHOLD = 100.0` and **fails CI unless every included file is 100% region AND line AND function**. **Region is primary** — line% can read 100 while a branch is unexercised. `CoverageManifestTests` pins the exact in-coverage file list so the denominator cannot drift silently.
 
 ## Alternatives considered
 
@@ -55,10 +55,30 @@ xcrun llvm-cov export .build-tests/libNoDozeCore.dylib -instr-profile=… \
 
 - 100% is a hard wall: a new logic branch blocks merge until a region-covering test exists.
 - The hand-built `swiftc` + `llvm-cov` pipeline is bespoke and must track toolchain changes.
-- The honest exclusion list rests on discipline — the shim-audit rule (no logic branches in shims) and `CoverageManifestTest` are the enforcement.
+- The honest exclusion list rests on discipline — the shim-audit rule (no logic branches in shims) and `CoverageManifestTests` are the enforcement.
 
 ### Follow-ups
 
-- `CoverageManifestTest` guards the in-coverage manifest against drift as new files land.
+- `CoverageManifestTests` guards the in-coverage manifest against drift as new files land.
+
+## Amendment (2026-07-28) — the manifest pin is now real, and stronger
+
+The `CoverageManifestTests` this ADR relies on for its central honesty claim was
+never written; the exclusion list rested entirely on discipline, and the manifest
+existed in three hand-synchronised copies (`test.sh`, `coverage-gate.py`, the docs).
+
+It now exists, and the manifest has one home:
+
+- **[`logic-manifest.txt`](../../logic-manifest.txt)** is the single source of truth,
+  read by `test.sh` (what to compile) and `scripts/coverage-gate.py` (what must appear
+  in the report).
+- **`Tests/CoverageManifestTests.swift`** pins its own copy of the list against the
+  manifest that `test.sh` actually compiled, passed through the environment — so
+  editing the manifest without acknowledging it fails the suite.
+- Crucially, it also asserts that **every** file in `Sources/` is either in the
+  manifest or in a `declaredExclusions` entry **with a stated reason**. This closes the
+  hole neither the old design nor the coverage report could see: a *new* logic file
+  that nobody adds to the manifest is never compiled into the dylib, never measured,
+  and — before this — never complained about.
 - Any future logic must keep its decisions in pure files so the gate stays meaningful; new branches in a shim are a signal to lift logic into the planner.
 - v2 surfaces (global hotkey, triggers) are explicitly out of the gate and must route their decisions through pure, in-coverage code to qualify.

@@ -155,8 +155,11 @@ enum TransitionPlanner {
             return Plan(nextState: state, effects: [])
         }
         let epoch = old + 1
-        let newDeadline = deadline.adding(seconds: clamped)
-        let remaining = newDeadline.secondsRemaining(since: ctx.now)
+        // The new remaining goes through the shared overflow-safe boundary, so no
+        // amount of extending can push a single session past `Duration.maxSeconds`
+        // — the same ceiling `activate` already enforces via `Duration.clamp`.
+        let remaining = Duration.add(deadline.secondsRemaining(since: ctx.now), clamped)
+        let newDeadline = ctx.now.adding(seconds: remaining)
         let display = ctx.wallNow.addingTimeInterval(TimeInterval(remaining))
         let argv = caffeinateArguments(flags: ctx.flags, seconds: remaining, pid: ctx.pid)
         return Plan(

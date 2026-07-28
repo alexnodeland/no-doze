@@ -14,13 +14,12 @@ final class ReleaseChecker: ReleaseChecking {
         let (data, _) = try await URLSession.shared.data(for: request)
         let dto = try JSONDecoder().decode(ReleaseDTO.self, from: data)
         let zip = dto.assets.first { $0.name.hasSuffix("universal.zip") }?.browserDownloadURL
-        return GitHubRelease(tagName: dto.tagName, htmlURL: dto.htmlURL, zipAssetURL: zip)
+        return GitHubRelease(tagName: dto.tagName, zipAssetURL: zip)
     }
 }
 
 private struct ReleaseDTO: Decodable {
     let tagName: String
-    let htmlURL: String
     let assets: [Asset]
 
     struct Asset: Decodable {
@@ -35,7 +34,6 @@ private struct ReleaseDTO: Decodable {
 
     enum CodingKeys: String, CodingKey {
         case tagName = "tag_name"
-        case htmlURL = "html_url"
         case assets
     }
 }

@@ -47,6 +47,35 @@ enum DurationFormatter {
         return "\(hours)h\(mins)m"
     }
 
+    /// A spoken-language duration from *minutes*, for accessibility labels:
+    /// "1 minute", "45 minutes", "1 hour", "1 hour 45 minutes". Negative → "0 minutes".
+    /// The compact labels above ("1h45m") do not read well aloud.
+    static func spokenMinutes(_ minutes: Int) -> String {
+        let total = max(0, minutes)
+        let hours = total / 60
+        let mins = total % 60
+        if hours == 0 {
+            return plural(mins, "minute")
+        }
+        if mins == 0 {
+            return plural(hours, "hour")
+        }
+        return "\(plural(hours, "hour")) \(plural(mins, "minute"))"
+    }
+
+    /// Spoken remaining time from *seconds*, rounded up to the next whole minute so
+    /// a running session never reads as "0 minutes". Negative → "0 minutes".
+    static func spokenRemaining(_ seconds: Int) -> String {
+        spokenMinutes((max(0, seconds) + 59) / 60)
+    }
+
+    private static func plural(_ count: Int, _ noun: String) -> String {
+        if count == 1 {
+            return "1 \(noun)"
+        }
+        return "\(count) \(noun)s"
+    }
+
     private static func pad(_ value: Int) -> String {
         String(format: "%02d", value)
     }

@@ -114,7 +114,10 @@ echo "✅ Built successfully: ${APP_BUNDLE}"
 if [ "$RELEASE" = true ]; then
     lipo -info "${MACOS}/${APP_NAME}"
 
-    ZIP_NAME="${APP_NAME}-${VERSION:-universal}.zip"
+    # Never fall back to "universal" here: the release workflow publishes a
+    # deliberately stable-named NoDoze-universal.zip for the Homebrew cask, and an
+    # untagged local build must not produce a file that looks like that artifact.
+    ZIP_NAME="${APP_NAME}-${VERSION:-dev}.zip"
     echo "📦 Creating ${ZIP_NAME}..."
     ditto -c -k --keepParent "${APP_BUNDLE}" "${BUILD_DIR}/${ZIP_NAME}"
     echo "✅ Archive: ${BUILD_DIR}/${ZIP_NAME}"

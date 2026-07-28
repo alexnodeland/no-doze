@@ -9,7 +9,7 @@
 
 NoDoze mirrors the **StatusBar** reference standard, which builds with `swiftc` directly — no Swift Package Manager manifest, no `.xcodeproj`. We adopt the same standard because the project is small and self-contained: a single SwiftUI menu-bar app whose entire dependency set is system frameworks (`AppKit`, `SwiftUI`, `Foundation`, `ServiceManagement`, `UserNotifications`, `IOKit`). There is no third-party dependency to resolve, so a package manager buys nothing and costs an opaque layer between source and binary.
 
-The hard 100% coverage gate ([ADR 0006](0006-hundred-percent-coverage-gate.md)) is the decisive constraint. The gate instruments **only** the 14 logic files into `libNoDozeCore.dylib` and points `llvm-cov` at that dylib, while the release app compiles **all** `Sources/*.swift`. This split — two different file sets, one shared source tree, with `swiftc` flags differing per build — is trivial to express as direct compiler invocations and awkward to express through SPM targets or an Xcode scheme. Direct control over the exact `swiftc` argv is therefore a requirement, not a preference.
+The hard 100% coverage gate ([ADR 0006](0006-hundred-percent-coverage-gate.md)) is the decisive constraint. The gate instruments **only** the logic files listed in `logic-manifest.txt` into `libNoDozeCore.dylib` and points `llvm-cov` at that dylib, while the release app compiles **all** `Sources/*.swift`. This split — two different file sets, one shared source tree, with `swiftc` flags differing per build — is trivial to express as direct compiler invocations and awkward to express through SPM targets or an Xcode scheme. Direct control over the exact `swiftc` argv is therefore a requirement, not a preference.
 
 ## Decision
 
