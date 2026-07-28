@@ -91,7 +91,11 @@ fully testable — see [`CLAUDE.md`](CLAUDE.md) and
 ## 🔐 Maintainers
 
 Ed25519 **update signing** is active as of v0.5.0. Apple **notarization** is built but
-inactive pending a Developer ID. See [`docs/MAINTAINER-SETUP.md`](docs/MAINTAINER-SETUP.md).
+inactive pending a Developer ID.
+
+**Where the update signing private key lives, and how to recover it:**
+[`docs/MAINTAINER-SETUP.md`](docs/MAINTAINER-SETUP.md) — read that first if you ever
+need the key back.
 
 ## 🤝 Contributing
 

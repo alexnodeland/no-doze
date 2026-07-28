@@ -1,4 +1,64 @@
-# Maintainer setup — the two things only you can turn on
+# Maintainer setup
+
+## 🔑 Where the update signing private key is, and how to get it back
+
+Read this first; everything else in this file is background.
+
+NoDoze has signed its updates since **v0.5.0**. The Ed25519 private key that does the
+signing exists in **exactly two places, and there is no plaintext copy on disk**:
+
+| Copy | Who uses it | Can you read it back? |
+|---|---|---|
+| macOS **login keychain** on the maintainer's Mac | you, for recovery and rotation | yes — command below |
+| **`UPDATE_SIGNING_KEY`** repository secret | the release workflow, to sign each build | no — GitHub never reveals a secret once set |
+
+### Getting it out of the keychain
+
+```bash
+security find-generic-password -a nodoze-update-signing \
+  -s "NoDoze Update Signing Key (Ed25519 private)" -w | xxd -r -p > key.pem
+```
+
+`xxd -r -p` is **required, not cosmetic.** `security -w` hex-encodes any value that
+contains newlines, so piping it straight to a file gives you a hex blob and OpenSSL
+then fails with a misleading `unsupported ... EncryptedPrivateKeyInfo`. If you see
+that error, you skipped the decode.
+
+Check you got a real key:
+
+```bash
+openssl pkey -in key.pem -pubout -outform DER | tail -c 32 | base64
+# must equal UpdateSignature.trustedPublicKeyBase64 in Sources/UpdateSignature.swift
+```
+
+The stored copy has no trailing newline — the keychain drops it. Harmless: PEM does
+not require one, and the retrieved key has been verified to sign and verify against
+the shipped public key.
+
+**Delete `key.pem` when you are done with it.**
+
+### If you lose both copies
+
+In-app updates are **permanently broken** for every client on v0.5.0 or later. Those
+builds carry the public key and refuse any update they cannot verify, and nothing
+served over the network can change that — which is the property that makes signing
+worth having. Recovery means shipping a new keypair and asking every existing user to
+download and reinstall by hand.
+
+So: if the keychain entry is the only copy you can still reach, export it and put it
+somewhere durable now.
+
+### Rotating the key
+
+Generate a new pair (`./scripts/generate-signing-key.sh`), update both the
+`UPDATE_SIGNING_KEY` secret and `UpdateSignature.trustedPublicKeyBase64`, and ship a
+release. Clients update to that build using the **old** key, then enforce the new one
+from there. Never change the public key without the matching secret in place — a
+release signed by the wrong key is a release nobody can install.
+
+---
+
+## The two things only you can turn on
 
 Everything else in NoDoze works out of the box. These two require credentials that
 belong to a person, not a repository, so the code paths are built and inert until you
