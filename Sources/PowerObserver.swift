@@ -37,19 +37,21 @@ final class PowerObserver: SystemPowerObserving {
     }
 
     /// Read the current battery state. Absent/unknown reads as "no battery".
+    /// The interpretation of the fields — the divide-by-zero guard, the clamp — is
+    /// the pure `BatterySnapshot.fromPowerSource`; this only fetches.
     static func snapshot() -> BatterySnapshot {
         guard let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
             let list = IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as? [CFTypeRef],
             let first = list.first,
             let description = IOPSGetPowerSourceDescription(blob, first)?.takeUnretainedValue() as? [String: Any]
         else {
-            return BatterySnapshot(isPresent: false, isCharging: false, percent: 0)
+            return .absent
         }
-        let capacity = description[kIOPSCurrentCapacityKey] as? Int ?? 0
-        let maximum = description[kIOPSMaxCapacityKey] as? Int ?? 100
-        let state = description[kIOPSPowerSourceStateKey] as? String ?? ""
-        let onAC = state == kIOPSACPowerValue
-        let percent = maximum > 0 ? capacity * 100 / maximum : 0
-        return BatterySnapshot(isPresent: true, isCharging: onAC, percent: percent)
+        return BatterySnapshot.fromPowerSource(
+            capacity: description[kIOPSCurrentCapacityKey] as? Int,
+            maximum: description[kIOPSMaxCapacityKey] as? Int,
+            powerSourceState: description[kIOPSPowerSourceStateKey] as? String,
+            acValue: kIOPSACPowerValue
+        )
     }
 }

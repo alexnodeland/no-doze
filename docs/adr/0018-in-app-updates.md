@@ -66,3 +66,25 @@ relaunch is intrusive).
 ### Follow-ups
 - Add `CODESIGN_IDENTITY` + `NOTARIZE_*` secrets → notarized releases → drop in Sparkle
   (`SparkleUpdateInstaller`) for signed background updates with no Gatekeeper friction.
+
+## Amendment (2026-07-28) — the installer's decisions are now covered
+
+This ADR claimed the install shim is "pure mechanism, with the decisions lifted into
+the covered scheduler/picker". That was not true of a file that built a shell script
+containing `rm -rf` on the running app bundle by string interpolation, at the point of
+use, with nothing testing it.
+
+The mechanism (download, unzip, spawn) is unchanged and still excluded. The decisions
+moved into the covered `UpdatePlan`:
+
+- `validateDownload` — the payload must be `https`, from a short allowlist of GitHub
+  hosts, and end in `.zip`, checked *before* anything is fetched.
+- `isShellSafePath` — the installer refuses to build a command from any path
+  containing a quote, backtick, `$`, or shell metacharacter, rather than assuming
+  bundle paths are always tame.
+- `swapScript` — the command is a value with a test asserting that the wait-for-exit
+  precedes the destructive step.
+
+This does **not** close the gap in "Negative / trade-offs" above: integrity still
+rests on HTTPS + GitHub rather than an EdDSA signature. That remains the follow-up.
+These changes narrow what an accepted download can do, they do not authenticate it.

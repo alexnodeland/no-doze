@@ -15,18 +15,6 @@ struct MenuBarLabelView: View {
                     .font(.caption2.monospacedDigit())
             }
         }
-        .accessibilityLabel(accessibilityText)
-    }
-
-    /// VoiceOver gets the countdown a sighted user reads off the menu bar, not just
-    /// "awake" — spelled out, because "2h05m" does not read well.
-    private var accessibilityText: String {
-        guard model.isActive else {
-            return "NoDoze: off"
-        }
-        guard model.isTimed else {
-            return "NoDoze: awake indefinitely"
-        }
-        return "NoDoze: awake, \(DurationFormatter.spokenRemaining(model.remainingSeconds)) remaining"
+        .accessibilityLabel(model.menuAccessibilityLabel)
     }
 }

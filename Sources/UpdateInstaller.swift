@@ -4,19 +4,27 @@
 // a detached helper that waits for this process to quit, swaps the app bundle, and
 // relaunches. See ADR 0018 for why this is the honest level of auto-install for an
 // ad-hoc-signed app.
+//
+// Every *decision* here — whether the URL is one we will fetch, whether the paths
+// are safe to put in a shell command, and what that command is — lives in the pure,
+// covered `UpdatePlan`. This file is download, unzip, spawn.
 
 import AppKit
 import Foundation
 
 final class UpdateInstaller: UpdateInstalling {
-    enum InstallError: Error {
-        case badURL
+    enum InstallError: Error, Equatable {
+        case rejectedURL(UpdatePlan.Rejection)
         case noAppInArchive
+        case unsafePaths
     }
 
     func downloadAndInstall(from urlString: String) async throws {
+        if let rejection = UpdatePlan.validateDownload(urlString) {
+            throw InstallError.rejectedURL(rejection)
+        }
         guard let url = URL(string: urlString) else {
-            throw InstallError.badURL
+            throw InstallError.rejectedURL(.malformedURL)
         }
         let (downloaded, _) = try await URLSession.shared.download(from: url)
 
@@ -35,17 +43,16 @@ final class UpdateInstaller: UpdateInstalling {
         }
         try? runProcess("/usr/bin/xattr", ["-cr", staged.path])
 
-        let current = Bundle.main.bundleURL.path
-        let pid = ProcessInfo.processInfo.processIdentifier
-        let script = """
-            #!/bin/bash
-            while kill -0 \(pid) 2>/dev/null; do sleep 0.2; done
-            rm -rf "\(current)"
-            mv "\(staged.path)" "\(current)"
-            xattr -cr "\(current)" 2>/dev/null
-            open "\(current)"
-            rm -rf "\(workDir.path)"
-            """
+        guard
+            let script = UpdatePlan.swapScript(
+                installedPath: Bundle.main.bundleURL.path,
+                stagedPath: staged.path,
+                workDirPath: workDir.path,
+                pid: ProcessInfo.processInfo.processIdentifier
+            )
+        else {
+            throw InstallError.unsafePaths
+        }
         let scriptPath = workDir.appendingPathComponent("install.sh")
         try script.write(to: scriptPath, atomically: true, encoding: .utf8)
 

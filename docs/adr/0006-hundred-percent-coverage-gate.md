@@ -60,6 +60,8 @@ xcrun llvm-cov export .build-tests/libNoDozeCore.dylib -instr-profile=… \
 ### Follow-ups
 
 - `CoverageManifestTests` guards the in-coverage manifest against drift as new files land.
+- Any future logic must keep its decisions in pure files so the gate stays meaningful; new branches in a shim are a signal to lift logic into the planner.
+- v2 surfaces (global hotkey, triggers) are explicitly out of the gate and must route their decisions through pure, in-coverage code to qualify.
 
 ## Amendment (2026-07-28) — the manifest pin is now real, and stronger
 
@@ -80,5 +82,30 @@ It now exists, and the manifest has one home:
   hole neither the old design nor the coverage report could see: a *new* logic file
   that nobody adds to the manifest is never compiled into the dylib, never measured,
   and — before this — never complained about.
-- Any future logic must keep its decisions in pure files so the gate stays meaningful; new branches in a shim are a signal to lift logic into the planner.
-- v2 surfaces (global hotkey, triggers) are explicitly out of the gate and must route their decisions through pure, in-coverage code to qualify.
+
+## Amendment (2026-07-28, part 2) — the two things the gate structurally cannot see
+
+The pin above makes the *denominator* honest. Two gaps remained that no coverage
+number could ever close, so both are now separate, enforced checks in `just check`:
+
+**1. The excluded side had no enforcement at all.** This ADR's honesty argument rests
+on "the shims are zero-branch effect interpreters", and nothing measured that.
+`PowerObserver.snapshot()` had drifted into doing real arithmetic — a divide-by-zero
+guard and an unclamped percentage — which is precisely the kind of decision the
+argument claims does not live there. `scripts/shim-audit.py` now holds every shim to
+a recorded branch budget and fails CI when one grows. The remedy is to lift the
+decision (`BatterySnapshot.fromPowerSource`, `UpdatePlan`, `Hotkey.mask`), not to
+raise the budget.
+
+**2. Nothing ever ran `caffeinate`.** 100% of the planner's *intent* was proven and
+0% of its *effect*: no test checked that the argv is accepted, that the assertions
+are actually held, or that `-w <pid>` releases them — the crash-safety promise of
+ADR 0001, and the single most consequential claim NoDoze makes.
+`scripts/integration-test.sh` runs the real binary and reads real assertions out of
+`pmset -g assertions`, scoped by pid so other processes cannot affect the result.
+It takes about four seconds and always kills what it spawns.
+
+A third change is a consequence rather than a check: the session *intent* layer
+(manual-vs-trigger ordering) moved out of `AppViewModel` and into the covered
+`SessionCoordinator`. It had been on the excluded side, and its two ordering rules
+were the subtlest logic in the app.

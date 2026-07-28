@@ -55,4 +55,36 @@ final class UpdateCheckTests: XCTestCase {
         XCTAssertTrue(info.isAvailable)
         XCTAssertNil(info.downloadURL)
     }
+
+    // MARK: - Post-fetch outcome
+
+    func testOutcomeOffersAnAvailableUpdate() {
+        let release = GitHubRelease(tagName: "v1.1.0", zipAssetURL: "https://zip")
+        let outcome = UpdateCheck.outcome(current: "1.0.0", release: release, autoInstall: false)
+        XCTAssertEqual(outcome.availableVersion, "v1.1.0")
+        XCTAssertEqual(outcome.downloadURL, "https://zip")
+        XCTAssertTrue(outcome.shouldNotify)
+        XCTAssertFalse(outcome.shouldInstall)
+    }
+
+    func testOutcomeInstallsWhenAutoInstallIsOn() {
+        let release = GitHubRelease(tagName: "2.0.0", zipAssetURL: "https://zip")
+        let outcome = UpdateCheck.outcome(current: "1.0.0", release: release, autoInstall: true)
+        XCTAssertTrue(outcome.shouldInstall)
+    }
+
+    func testOutcomeIsUpToDateWhenNotNewer() {
+        let release = GitHubRelease(tagName: "1.0.0", zipAssetURL: "https://zip")
+        XCTAssertEqual(UpdateCheck.outcome(current: "1.0.0", release: release, autoInstall: true), .upToDate)
+    }
+
+    /// Newer, but with nothing installable behind it — must read as up to date
+    /// rather than offering an install with no URL.
+    func testOutcomeIsUpToDateWhenTheReleaseHasNoZipAsset() {
+        let release = GitHubRelease(tagName: "9.9.9", zipAssetURL: nil)
+        let outcome = UpdateCheck.outcome(current: "1.0.0", release: release, autoInstall: true)
+        XCTAssertEqual(outcome, .upToDate)
+        XCTAssertFalse(outcome.shouldNotify)
+        XCTAssertFalse(outcome.shouldInstall)
+    }
 }

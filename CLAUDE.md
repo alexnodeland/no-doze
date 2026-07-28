@@ -16,7 +16,9 @@ just coverage       # Tests + HARD 100% coverage gate on the logic layer
 just lint           # SwiftLint --strict
 just fmt            # swift-format in place
 just fmt-check      # Format check (CI)
-just check          # lint + fmt-check + coverage (the CI gate)
+just check          # lint + fmt + shim-audit + coverage + integration (the CI gate)
+just integration    # Run the real /usr/bin/caffeinate and read real assertions
+just shim-audit     # Fail if an I/O shim has regrown decision logic
 just dev            # Build and open the app
 just clean          # Remove build artifacts
 ```
@@ -29,7 +31,12 @@ A thin `Makefile` mirrors these (ADR 0005).
   all `Sources/*.swift` as one module via `build.sh`. (ADR 0004)
 - **Logic core (100%-covered):** pure value types + deterministic functions. The
   heart is `TransitionPlanner.plan(state, event, nowMono) -> [Effect]` (ADR 0012);
-  `SessionController` is a thin applier that hands `Effect`s to **ports** (protocols).
+  `SessionController` is a thin applier that hands `Effect`s to **ports** (protocols);
+  `SessionCoordinator` sits above it and owns intent — when to touch the controller,
+  and how manual control and automatic triggers resolve against each other.
+- **`AppViewModel` holds no decisions.** It mirrors `SessionCoordinator` into
+  `@Published` properties. If you find yourself writing an `if` there, the decision
+  belongs in the coordinator, `SessionDisplay`, or a policy type.
 - **Ports (9):** `SleepPreventing`, `MonotonicClock`, `Scheduler`, `PIDProviding`,
   `LoginItemControlling`, `ReleaseChecking`, `SystemPowerObserving`, `KeyValueStore`,
   `Notifying`. Real impls are thin **shims** (excluded from coverage); tests use **fakes**.

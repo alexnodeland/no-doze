@@ -19,7 +19,7 @@ final class HotkeyManager {
         var ref: EventHotKeyRef?
         let status = RegisterEventHotKey(
             hotkey.keyCode,
-            carbonModifiers(hotkey.modifiers),
+            hotkey.mask(command: UInt32(cmdKey), option: UInt32(optionKey), control: UInt32(controlKey), shift: UInt32(shiftKey)),
             hotKeyID,
             GetEventDispatcherTarget(),
             0,
@@ -58,12 +58,4 @@ final class HotkeyManager {
         )
     }
 
-    private func carbonModifiers(_ modifiers: Hotkey.Modifiers) -> UInt32 {
-        var mask: UInt32 = 0
-        if modifiers.contains(.command) { mask |= UInt32(cmdKey) }
-        if modifiers.contains(.option) { mask |= UInt32(optionKey) }
-        if modifiers.contains(.control) { mask |= UInt32(controlKey) }
-        if modifiers.contains(.shift) { mask |= UInt32(shiftKey) }
-        return mask
-    }
 }

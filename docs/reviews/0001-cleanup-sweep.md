@@ -240,3 +240,9 @@ Deliberately left alone, with reasoning:
 | Unwired controller hooks | 2 of 4 | 0 |
 
 `just check` — lint, format, tests, and the 100% gate — passes.
+
+---
+
+**Follow-up:** the observations in §E, plus three gaps this review left open (the
+intent logic outside the boundary, no integration test, the unenforced shim rule),
+are addressed in [review 0002](0002-hardening-sweep.md).

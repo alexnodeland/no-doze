@@ -63,6 +63,9 @@ final class CoverageManifestTests: XCTestCase {
         "Sources/TriggerCoordinator.swift",
         "Sources/TransitionPlanner.swift",
         "Sources/SessionController.swift",
+        "Sources/SessionCoordinator.swift",
+        "Sources/SessionDisplay.swift",
+        "Sources/UpdatePlan.swift",
     ]
 
     private func environmentValue(_ key: String) throws -> String {

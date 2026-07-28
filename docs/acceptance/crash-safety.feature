@@ -181,3 +181,34 @@ Feature: Never leave the Mac awake after NoDoze dies
     When the user quits NoDoze
     Then the plan nils the handler for epoch e and stops the engine before the app terminates
     And if NoDoze instead crashes before this runs, the trailing '-w 4242' is the backstop that releases the assertion
+
+  # --- Verified against the real binary (scripts/integration-test.sh) ---------
+  # Every other scenario in this repo is checked against a fake engine, which can
+  # only prove that NoDoze *intends* the right argv. These run /usr/bin/caffeinate
+  # and read real assertions out of `pmset -g assertions`, scoped to the pid we
+  # spawned so other processes on the machine cannot affect the result.
+
+  Scenario: The default argv really holds both power assertions
+    Given a caffeinate spawned with "-d -i -t 60 -w <watched pid>"
+    When the system's assertions are read for that caffeinate's pid
+    Then it holds PreventUserIdleDisplaySleep, from "-d"
+    And it holds PreventUserIdleSystemSleep, from "-i"
+
+  Scenario: A force-quit of NoDoze cannot orphan an assertion
+    Given a caffeinate watching a live process with "-w <watched pid>"
+    When the watched process is SIGKILLed, as in a crash or a force-quit
+    Then caffeinate exits on its own within 5 seconds
+    And no assertion remains attributed to it
+    And no reboot is needed to release it
+
+  Scenario: Dropping "-d" really lets the display sleep
+    Given a caffeinate spawned with "-i -t 60 -w <watched pid>"
+    When the system's assertions are read for that caffeinate's pid
+    Then it holds PreventUserIdleSystemSleep
+    And it does NOT hold PreventUserIdleDisplaySleep
+
+  Scenario: A "-t" timeout really releases without intervention
+    Given a caffeinate spawned with "-d -i -t 2 -w <watched pid>"
+    When more than 2 seconds elapse
+    Then caffeinate exits on its own
+    And the assertion it held is released

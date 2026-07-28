@@ -106,7 +106,7 @@ struct NoDozeApp: App {
             settings: settings
         )
         let viewModel = AppViewModel(
-            controller: controller,
+            coordinator: SessionCoordinator(controller: controller, settings: settings),
             settings: settings,
             loginItem: LoginItem(),
             powerObserver: PowerObserver(),

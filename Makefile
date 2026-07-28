@@ -1,6 +1,6 @@
 # Thin mirror of the justfile (see ADR 0005). `just` is the primary runner;
 # this exists for muscle memory. Targets delegate to the same scripts.
-.PHONY: build release test coverage lint format format-check check clean install setup dev help
+.PHONY: build release test coverage integration shim-audit lint format format-check check clean install setup dev help
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
@@ -19,6 +19,12 @@ coverage: ## Run tests + enforce the hard 100% coverage gate
 	@./test.sh --coverage
 	@python3 scripts/coverage-gate.py .build-tests/cov/cov.json
 
+integration: ## Run integration tests against the real caffeinate
+	@./scripts/integration-test.sh
+
+shim-audit: ## Audit the I/O shims for logic that belongs in the core
+	@python3 scripts/shim-audit.py
+
 lint: ## Run SwiftLint (strict)
 	@swiftlint lint --strict Sources/ Tests/
 
@@ -28,7 +34,7 @@ format: ## Auto-format with swift-format
 format-check: ## Check formatting (fails if changes needed)
 	@swift-format lint --strict --recursive Sources/ Tests/
 
-check: lint format-check coverage ## Lint + format check + tests + coverage gate
+check: lint format-check shim-audit coverage integration ## Full CI gate
 
 clean: ## Remove build artifacts
 	@rm -rf build .build-tests

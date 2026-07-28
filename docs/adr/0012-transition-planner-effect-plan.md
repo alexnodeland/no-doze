@@ -47,3 +47,12 @@ This puts spawn ordering, the handoff, dedup, start-failure, and reconciliation 
 - `TransitionPlannerTests.swift` enumerates every transition-table row as an exact ordered-`[Effect]` assertion, including no-ops (`[]`) for clamps, debounced re-taps, and stale epochs.
 - `CoverageManifestTests` pins the in-coverage file set so the denominator cannot drift.
 - v2 triggers and global hotkey enter as new `Event` cases routed through the same planner, inheriting the gate for free.
+
+## Amendment (2026-07-28)
+
+"Enforceable by the shim-audit rule" was aspirational: the rule was prose and nothing
+checked it. `scripts/shim-audit.py` now budgets branch points per shim and runs in
+`just check`. The same amendment moved the intent layer — when to touch the
+controller, and how manual control and automatic triggers resolve — out of the view
+model and into the covered `SessionCoordinator`, so the planner is no longer the only
+part of the session path that is verified.

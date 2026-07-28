@@ -22,6 +22,26 @@ struct Hotkey: Equatable {
     /// Default toggle hotkey: ⌃⌥D (control-option-D). keyCode 2 == kVK_ANSI_D.
     static let `default` = Hotkey(keyCode: 2, keyLabel: "D", modifiers: [.control, .option])
 
+    /// Map this hotkey's modifiers onto a foreign bitmask, given that API's bit for
+    /// each modifier. Carbon supplies the constants; the mapping itself is ours, so
+    /// it belongs here rather than in the registration shim.
+    func mask(command: UInt32, option: UInt32, control: UInt32, shift: UInt32) -> UInt32 {
+        var mask: UInt32 = 0
+        if modifiers.contains(.command) {
+            mask |= command
+        }
+        if modifiers.contains(.option) {
+            mask |= option
+        }
+        if modifiers.contains(.control) {
+            mask |= control
+        }
+        if modifiers.contains(.shift) {
+            mask |= shift
+        }
+        return mask
+    }
+
     /// A menu-style display string, e.g. "⌃⌥D".
     var displayString: String {
         var result = ""

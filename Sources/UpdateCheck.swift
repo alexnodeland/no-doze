@@ -44,6 +44,32 @@ enum UpdateCheck {
         )
     }
 
+    /// What the app should do once a release has been fetched.
+    struct Outcome: Equatable {
+        /// The version to show, when one is available.
+        let availableVersion: String?
+        /// The zip to download, when one is available *and* the release has an asset.
+        let downloadURL: String?
+        /// Whether to post the "update available" notification.
+        let shouldNotify: Bool
+        /// Whether to begin installing without asking (the auto-install setting).
+        let shouldInstall: Bool
+
+        /// Nothing to do — either up to date, or newer but with no installable asset.
+        static let upToDate = Outcome(availableVersion: nil, downloadURL: nil, shouldNotify: false, shouldInstall: false)
+    }
+
+    /// The full post-fetch decision, including the "newer but no downloadable asset"
+    /// case — which must read as up-to-date rather than offering an install with no
+    /// URL behind it.
+    static func outcome(current: String, release: GitHubRelease, autoInstall: Bool) -> Outcome {
+        let info = pickUpdate(current: current, release: release)
+        guard info.isAvailable, let url = info.downloadURL else {
+            return .upToDate
+        }
+        return Outcome(availableVersion: info.version, downloadURL: url, shouldNotify: true, shouldInstall: autoInstall)
+    }
+
     private static func components(_ version: String) -> [Int] {
         let trimmed = version.hasPrefix("v") ? String(version.dropFirst()) : version
         return trimmed.split(separator: ".").map { Int($0) ?? 0 }

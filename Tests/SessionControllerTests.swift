@@ -224,6 +224,21 @@ final class SessionControllerTests: XCTestCase {
         XCTAssertEqual(rig.engine.startCalls.count, 1)
     }
 
+    func testSessionEndedIsDeliveredAfterTheStateIsCommitted() {
+        // A listener that reacts to a session ending must observe the idle state,
+        // not the one being replaced — otherwise it acts on stale information.
+        let rig = makeRig()
+        var stateWhenEnded: AwakeState?
+        rig.controller.onSessionEnded = { [weak controller = rig.controller] _ in
+            stateWhenEnded = controller?.state
+        }
+        rig.controller.handle(.activate(.timed(seconds: 1800)))
+
+        rig.scheduler.fireOneShot()
+
+        XCTAssertEqual(stateWhenEnded, .idle)
+    }
+
     // MARK: - Default callbacks (exercise the no-op defaults)
 
     func testDefaultCallbacksAreExercised() {

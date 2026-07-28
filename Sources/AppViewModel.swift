@@ -1,7 +1,13 @@
 // AppViewModel.swift
-// VIEW bridge (excluded from the coverage gate): a @MainActor ObservableObject
-// that adapts the SessionController + ports to SwiftUI, wires the power observer,
-// and exposes intent methods. All decisions live in the covered core.
+// VIEW bridge (excluded from the coverage gate): a @MainActor ObservableObject that
+// mirrors the covered SessionCoordinator into @Published properties for SwiftUI,
+// and owns the genuinely impure launch wiring (Timer, Bundle, monitors, async
+// update fetch).
+//
+// It deliberately holds NO ordering or policy decisions. Session intent and the
+// manual-vs-trigger interaction live in SessionCoordinator; presentation lives in
+// SessionDisplay / MenuBarPresentation; the update decision lives in UpdateCheck —
+// all three in coverage. Everything here should be a forward or an assignment.
 
 import AppKit
 import Combine
@@ -21,7 +27,7 @@ final class AppViewModel: ObservableObject {
     @Published var presetMinutes: [Int]
 
     let settings: Settings
-    private let controller: SessionController
+    private let coordinator: SessionCoordinator
     private let loginItem: LoginItemControlling
     private let powerObserver: SystemPowerObserving
     private let releaseChecker: ReleaseChecking
@@ -31,15 +37,11 @@ final class AppViewModel: ObservableObject {
     private let appMonitor: AppMonitor
     private let displayMonitor: DisplayMonitor
 
-    private let triggers = TriggerCoordinator()
-    private var runningApps: Set<String> = []
-    private var externalDisplayConnected = false
-    private var currentDemand = false
     private var didPerformLaunch = false
     private var updateTimer: Timer?
 
     init(
-        controller: SessionController,
+        coordinator: SessionCoordinator,
         settings: Settings,
         loginItem: LoginItemControlling,
         powerObserver: SystemPowerObserving,
@@ -50,7 +52,7 @@ final class AppViewModel: ObservableObject {
         appMonitor: AppMonitor,
         displayMonitor: DisplayMonitor
     ) {
-        self.controller = controller
+        self.coordinator = coordinator
         self.settings = settings
         self.loginItem = loginItem
         self.powerObserver = powerObserver
@@ -64,23 +66,16 @@ final class AppViewModel: ObservableObject {
         self.appearance = settings.appearance
         self.presetMinutes = settings.presetMinutes
 
-        controller.onStateChange = { [weak self] state in self?.render(state) }
-        controller.onRemaining = { [weak self] seconds in self?.remainingSeconds = seconds }
-        controller.onError = { [weak self] in
+        coordinator.onStateChange = { [weak self] state in self?.render(state) }
+        coordinator.onRemaining = { [weak self] seconds in self?.remainingSeconds = seconds }
+        coordinator.onStartFailure = { [weak self] in
             self?.startFailed = true
             self?.remainingSeconds = 0
         }
-        // A session that ends on its own (expiry, or the child dying) leaves any
-        // still-standing automatic trigger unserved, so re-offer it the session.
-        // Deferred by one turn because `.fireEnded` is applied before the state
-        // commit that clears `isActive`.
-        controller.onSessionEnded = { [weak self] _ in
-            Task { @MainActor in self?.evaluateTriggers() }
-        }
 
-        powerObserver.onWillSleep = { [weak self] in self?.controller.handle(.willSleep) }
-        powerObserver.onDidWake = { [weak self] in self?.controller.handle(.didWake) }
-        powerObserver.onLowPower = { [weak self] snapshot in self?.controller.handle(.lowPower(snapshot)) }
+        powerObserver.onWillSleep = { [weak self] in self?.coordinator.systemWillSleep() }
+        powerObserver.onDidWake = { [weak self] in self?.coordinator.systemDidWake() }
+        powerObserver.onLowPower = { [weak self] snapshot in self?.coordinator.powerChanged(snapshot) }
         powerObserver.start()
     }
 
@@ -97,21 +92,12 @@ final class AppViewModel: ObservableObject {
             hotkeyManager.register(.default)
         }
 
-        appMonitor.onChange = { [weak self] running in
-            self?.runningApps = running
-            self?.evaluateTriggers()
-        }
-        displayMonitor.onChange = { [weak self] connected in
-            self?.externalDisplayConnected = connected
-            self?.evaluateTriggers()
-        }
+        appMonitor.onChange = { [weak self] running in self?.coordinator.runningAppsChanged(running) }
+        displayMonitor.onChange = { [weak self] connected in self?.coordinator.externalDisplayChanged(connected) }
         appMonitor.start()
         displayMonitor.start()
 
-        if settings.restoreLastSession, let mode = settings.lastSession {
-            triggers.manualActivated()
-            controller.handle(.activate(mode))
-        }
+        coordinator.restoreLastSessionIfEnabled()
 
         maybeAutoCheckForUpdates()
         updateTimer = Timer.scheduledTimer(withTimeInterval: UpdateSchedule.dailyInterval, repeats: true) { [weak self] _ in
@@ -119,107 +105,65 @@ final class AppViewModel: ObservableObject {
         }
     }
 
-    private func evaluateTriggers() {
-        let demand = TriggerPolicy.shouldHoldAwake(
-            TriggerConditions(
-                watchedApps: Set(settings.triggerApps),
-                runningApps: runningApps,
-                triggerOnExternalDisplay: settings.triggerOnExternalDisplay,
-                externalDisplayConnected: externalDisplayConnected
-            )
-        )
-        currentDemand = demand
-        switch triggers.demandChanged(demand: demand, isActive: isActive) {
-        case .activate: controller.handle(.activate(.indefinite))
-        case .deactivate: controller.handle(.deactivate)
-        case .none: break
-        }
-    }
-
     private func render(_ state: AwakeState) {
-        switch state {
-        case .idle:
-            isActive = false
-            isTimed = false
+        let display = SessionDisplay.from(state)
+        isActive = display.isActive
+        isTimed = display.isTimed
+        if display.clearsRemaining {
             remainingSeconds = 0
-        case .awakeIndefinite:
-            isActive = true
-            isTimed = false
-        case .awakeUntil:
-            isActive = true
-            isTimed = true
         }
     }
 
     // MARK: - Menu bar presentation
 
-    var menuSymbol: String { isActive ? "cup.and.saucer.fill" : "cup.and.saucer" }
+    var menuSymbol: String { MenuBarPresentation.symbolName(isActive: isActive) }
     var menuText: String? {
-        guard isActive, isTimed else { return nil }
-        return DurationFormatter.coarseRemainingLabel(remainingSeconds)
+        MenuBarPresentation.text(isActive: isActive, isTimed: isTimed, remainingSeconds: remainingSeconds)
+    }
+    var menuAccessibilityLabel: String {
+        MenuBarPresentation.accessibilityLabel(isActive: isActive, isTimed: isTimed, remainingSeconds: remainingSeconds)
     }
     var countdownClock: String { DurationFormatter.secondsToClock(remainingSeconds) }
 
-    // MARK: - Intents
+    // MARK: - Intents (all forwarded; the ordering rules live in the coordinator)
 
-    /// The trigger bookkeeping is settled *before* the controller runs: ending a
-    /// session synchronously re-evaluates triggers, which would otherwise see stale
-    /// state and immediately re-activate what the user just turned off.
     func toggle() {
-        if isActive {
-            triggers.manualDeactivated(demand: currentDemand)
-        } else {
-            recordManualActivation(.indefinite)
-        }
-        controller.handle(.toggle)
+        clearStartFailure()
+        coordinator.toggle()
     }
 
     func activateIndefinite() {
-        recordManualActivation(.indefinite)
-        controller.handle(.activate(.indefinite))
+        clearStartFailure()
+        coordinator.activate(.indefinite)
     }
 
     func activateCustom(minutes: Int) {
-        guard let seconds = Duration.minutesToSeconds(minutes) else { return }
-        remainingSeconds = seconds
-        recordManualActivation(.timed(seconds: seconds))
-        controller.handle(.activate(.timed(seconds: seconds)))
+        clearStartFailure()
+        if let seconds = coordinator.activateMinutes(minutes) {
+            remainingSeconds = seconds
+        }
     }
 
     func extend(minutes: Int) {
-        guard let seconds = Duration.minutesToSeconds(minutes) else { return }
-        controller.handle(.extend(seconds: seconds))
+        coordinator.extend(minutes: minutes)
     }
 
     func stop() {
-        triggers.manualDeactivated(demand: currentDemand)
-        controller.handle(.deactivate)
+        coordinator.stop()
     }
 
     func quit() {
-        controller.handle(.quit)
+        coordinator.quit()
         NSApplication.shared.terminate(nil)
     }
 
     func apply(route effect: RouteEffect) {
-        switch effect {
-        case .none: break
-        case .activateTimed(let seconds):
-            recordManualActivation(.timed(seconds: seconds))
-            controller.handle(.activate(.timed(seconds: seconds)))
-        case .activateIndefinite:
-            recordManualActivation(.indefinite)
-            controller.handle(.activate(.indefinite))
-        case .stop: stop()
-        case .toggle: toggle()
-        case .extend(let seconds): controller.handle(.extend(seconds: seconds))
-        }
+        clearStartFailure()
+        coordinator.apply(route: effect)
     }
 
-    private func recordManualActivation(_ mode: AwakeMode) {
+    private func clearStartFailure() {
         startFailed = false
-        triggers.manualActivated()
-        settings.lastSession = mode
     }
 
     /// Re-apply the hotkey registration after the setting changes.
@@ -275,26 +219,29 @@ final class AppViewModel: ObservableObject {
         updateState = .checking
         settings.lastUpdateCheck = Date()
         let current = currentVersion
+        let autoInstall = settings.autoInstallUpdates
         Task { [weak self] in
             guard let self else { return }
             do {
                 let release = try await self.releaseChecker.fetchLatest()
-                let info = UpdateCheck.pickUpdate(current: current, release: release)
-                await MainActor.run { self.handleCheckResult(info) }
+                let outcome = UpdateCheck.outcome(current: current, release: release, autoInstall: autoInstall)
+                await MainActor.run { self.applyUpdateOutcome(outcome) }
             } catch {
                 await MainActor.run { self.updateState = .failed("Couldn’t reach GitHub.") }
             }
         }
     }
 
-    private func handleCheckResult(_ info: UpdateCheck.UpdateInfo) {
-        guard info.isAvailable, let url = info.downloadURL else {
+    private func applyUpdateOutcome(_ outcome: UpdateCheck.Outcome) {
+        guard let version = outcome.availableVersion, let url = outcome.downloadURL else {
             updateState = .upToDate
             return
         }
-        updateState = .available(version: info.version, url: url)
-        notifier.notifyUpdateAvailable(version: info.version)
-        if settings.autoInstallUpdates {
+        updateState = .available(version: version, url: url)
+        if outcome.shouldNotify {
+            notifier.notifyUpdateAvailable(version: version)
+        }
+        if outcome.shouldInstall {
             installUpdate(from: url)
         }
     }

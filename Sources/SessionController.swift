@@ -65,6 +65,12 @@ final class SessionController {
 
     private func apply(_ plan: Plan) {
         var spawnFailed = false
+        // `.fireEnded` is *planned* mid-list but must be *delivered* after the state
+        // commit: a listener that reacts to a session ending (re-offering it to a
+        // standing trigger, say) has to observe the idle state, not the one being
+        // replaced. Ordering it here rather than at the call site keeps every
+        // listener honest by construction.
+        var endedEpoch: UInt64?
         for effect in plan.effects {
             switch effect {
             case .spawn(let argv, let epoch):
@@ -93,7 +99,7 @@ final class SessionController {
             case .cancelNotification(let epoch):
                 notifier.cancelEnd(epoch: epoch)
             case .fireEnded(let epoch):
-                onSessionEnded(epoch)
+                endedEpoch = epoch
             case .publishRemaining(let seconds):
                 onRemaining(seconds)
             case .notifyAutoOff:
@@ -109,6 +115,9 @@ final class SessionController {
             return
         }
         commit(plan.nextState)
+        if let endedEpoch {
+            onSessionEnded(endedEpoch)
+        }
     }
 
     /// Publish only genuine transitions. Most events (`.tick` at 1 Hz, `.willSleep`,

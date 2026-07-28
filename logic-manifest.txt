@@ -35,3 +35,6 @@ Sources/TriggerPolicy.swift
 Sources/TriggerCoordinator.swift
 Sources/TransitionPlanner.swift
 Sources/SessionController.swift
+Sources/SessionCoordinator.swift
+Sources/SessionDisplay.swift
+Sources/UpdatePlan.swift

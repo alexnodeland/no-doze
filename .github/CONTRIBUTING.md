@@ -27,10 +27,12 @@ just build      # Dev build (arm64, fast)
 just release    # Release build (universal binary + ZIP)
 just test       # Run unit tests
 just coverage   # Tests + the hard 100% coverage gate
+just integration  # Integration tests against the real /usr/bin/caffeinate
+just shim-audit   # Fail if an I/O shim has regrown decision logic
 just lint       # SwiftLint --strict
 just fmt        # Auto-format
 just fmt-check  # Format check (no changes)
-just check      # lint + fmt-check + coverage (the CI gate)
+just check      # the full CI gate (lint, format, shim audit, coverage, integration)
 just clean      # Remove build artifacts
 ```
 
@@ -63,10 +65,24 @@ files are in coverage; `test.sh`, `scripts/coverage-gate.py`, and
 that test's `declaredExclusions` with the reason it cannot be pure — so a new file
 can never go silently unmeasured.
 
+## The shim rule, and what the gate cannot see
+
+Excluding the shims is only honest if they contain no decisions. That rule used to be
+prose; `scripts/shim-audit.py` now holds each shim to a recorded branch budget, and
+`just check` runs it. **When it fails, lift the decision into a pure, covered file —
+do not raise the budget.** `BatterySnapshot.fromPowerSource` and `UpdatePlan` are
+what that looks like in practice.
+
+The gate also cannot see whether `caffeinate` does what we think. Every unit test
+runs against fakes, so `just integration` runs the real binary and reads real
+assertions from `pmset -g assertions`: that the argv is accepted, that `-d`/`-i` hold
+what they claim, and that `-w <pid>` releases everything when the watched process is
+SIGKILLed — the crash-safety promise of [ADR 0001](../docs/adr/0001-caffeinate-subprocess-with-w-selfheal.md).
+
 ## Before submitting a PR
 
 ```bash
-just check         # lint + format check + tests + 100% coverage gate
+just check         # lint, format, shim audit, tests, 100% coverage, integration
 just fmt           # auto-fix formatting
 ```
 
@@ -82,6 +98,9 @@ Sources/
 │ ── in coverage (pure; Foundation only; hard 100% gate) ────────────────────────
 ├── TransitionPlanner.swift   — plan(state, event, context) -> Plan            ★ the heart
 ├── SessionController.swift   — applies Effects via ports; epoch keys, hysteresis
+├── SessionCoordinator.swift  — intent + the manual-vs-trigger ordering rules
+├── SessionDisplay.swift      — session state -> menu-bar presentation + VoiceOver
+├── UpdatePlan.swift          — download validation + the bundle-swap command
 ├── AwakeState.swift          — AwakeState / AwakeMode / MonoInstant / Event / Effect
 ├── Ports.swift               — the port protocols + shared value types
 ├── CaffeinateArguments.swift — argv builder + AssertionFlags
@@ -102,14 +121,14 @@ Sources/
 ├── PopoverView.swift         — menu-bar popover
 ├── SettingsView.swift        — settings form
 ├── MenuBarLabelView.swift    — cup glyph + countdown
-│ ── excluded: zero-branch I/O shims ─────────────────────────────────────────────
+│ ── excluded: I/O shims (branch-budgeted by scripts/shim-audit.py) ──────────────
 ├── CaffeinateEngine.swift    — Process(/usr/bin/caffeinate)
 ├── SystemServices.swift      — clock / scheduler / pid / UserDefaults
 ├── PowerObserver.swift       — NSWorkspace sleep-wake + IOKit power sources
 ├── LoginItem.swift           — SMAppService
 ├── Notifier.swift            — UNUserNotificationCenter
 ├── ReleaseChecker.swift      — URLSession (GitHub Releases)
-├── UpdateInstaller.swift     — download, unpack, swap, relaunch
+├── UpdateInstaller.swift     — download, unpack, spawn the swap (decisions in UpdatePlan)
 ├── HotkeyManager.swift       — Carbon RegisterEventHotKey
 ├── AppMonitor.swift          — NSWorkspace running applications
 └── DisplayMonitor.swift      — CoreGraphics display reconfiguration
