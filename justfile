@@ -28,6 +28,10 @@ coverage:
 integration:
     ./scripts/integration-test.sh
 
+# End-to-end: launch the built app and drive it over nodoze:// (needs a GUI session)
+smoke: build
+    ./scripts/smoke-test.sh
+
 # Audit the I/O shims for logic that belongs in the covered core
 shim-audit:
     python3 scripts/shim-audit.py

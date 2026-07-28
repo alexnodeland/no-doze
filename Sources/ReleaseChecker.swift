@@ -13,8 +13,8 @@ final class ReleaseChecker: ReleaseChecking {
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         let (data, _) = try await URLSession.shared.data(for: request)
         let dto = try JSONDecoder().decode(ReleaseDTO.self, from: data)
-        let zip = dto.assets.first { $0.name.hasSuffix("universal.zip") }?.browserDownloadURL
-        return GitHubRelease(tagName: dto.tagName, zipAssetURL: zip)
+        let asset = dto.assets.first { $0.name.hasSuffix("universal.zip") }
+        return GitHubRelease(tagName: dto.tagName, zipAssetURL: asset?.browserDownloadURL, zipAssetDigest: asset?.digest)
     }
 }
 
@@ -25,10 +25,14 @@ private struct ReleaseDTO: Decodable {
     struct Asset: Decodable {
         let name: String
         let browserDownloadURL: String
+        /// GitHub publishes this as `"sha256:<hex>"`. Optional in the API, but the
+        /// installer refuses to proceed without it (see UpdatePlan).
+        let digest: String?
 
         enum CodingKeys: String, CodingKey {
             case name
             case browserDownloadURL = "browser_download_url"
+            case digest
         }
     }
 

@@ -33,8 +33,9 @@ from typing import NoReturn
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = ROOT / "Sources"
 
-# Max branch points permitted per shim. Lower is better; raising one should be
-# argued for in review, not done reflexively to get green.
+# Max branch points permitted per shim. Lower is better. Raising one is a claim
+# that the new branch is mechanism rather than a decision, and that claim belongs
+# in the diff — so record the reason next to the number.
 BUDGETS = {
     "AppMonitor.swift": 1,
     "CaffeinateEngine.swift": 4,
@@ -45,7 +46,11 @@ BUDGETS = {
     "PowerObserver.swift": 3,
     "ReleaseChecker.swift": 0,
     "SystemServices.swift": 0,
-    "UpdateInstaller.swift": 4,
+    # 4 → 5 (2026-07-28): the streaming SHA-256 read loop for update verification.
+    # The decisions it serves — which digests are acceptable, and what a mismatch
+    # means — were lifted to UpdatePlan.expectedSHA256 / requireMatchingSHA256; what
+    # remains here is "read the file in chunks", which is mechanism.
+    "UpdateInstaller.swift": 5,
 }
 
 # Files where branching is presentation or wiring, not policy.

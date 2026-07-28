@@ -13,11 +13,57 @@ import Foundation
 
 enum UpdatePlan {
 
-    enum Rejection: Equatable {
+    enum Rejection: Error, Equatable {
         case malformedURL
         case insecureScheme
         case unexpectedHost
         case notAZipAsset
+        case missingDigest
+        case unsupportedDigestAlgorithm
+        case malformedDigest
+        case digestMismatch(expected: String, actual: String)
+    }
+
+    /// Parse GitHub's `"sha256:<hex>"` asset digest into the bare lowercase hex.
+    ///
+    /// Fails closed on anything unexpected. A digest we cannot parse must not be
+    /// treated as "no digest, carry on" — that would make the check trivially
+    /// bypassable by malforming the field.
+    static func expectedSHA256(fromAssetDigest digest: String?) -> Result<String, Rejection> {
+        guard let digest, !digest.isEmpty else {
+            return .failure(.missingDigest)
+        }
+        let parts = digest.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+        guard parts.count == 2 else {
+            return .failure(.malformedDigest)
+        }
+        guard parts[0].lowercased() == "sha256" else {
+            return .failure(.unsupportedDigestAlgorithm)
+        }
+        let hex = parts[1].lowercased()
+        guard hex.count == 64, hex.allSatisfy({ $0.isHexDigit }) else {
+            return .failure(.malformedDigest)
+        }
+        return .success(hex)
+    }
+
+    /// Compare a computed hash against the expected one. Case-insensitive, because
+    /// the two sides come from different tools.
+    static func verifySHA256(expected: String, actual: String) -> Rejection? {
+        let lhs = expected.lowercased()
+        let rhs = actual.lowercased()
+        if lhs == rhs {
+            return nil
+        }
+        return .digestMismatch(expected: lhs, actual: rhs)
+    }
+
+    /// Throwing form, so the installer can state the requirement without branching
+    /// on it — the decision stays here, where it is covered.
+    static func requireMatchingSHA256(expected: String, actual: String) throws {
+        if let rejection = verifySHA256(expected: expected, actual: actual) {
+            throw rejection
+        }
     }
 
     /// Hosts we will accept an executable payload from. The download replaces the

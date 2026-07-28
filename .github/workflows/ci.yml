@@ -54,5 +54,7 @@ jobs:
       - name: Integration tests against the real caffeinate
         run: just integration
 
-      - name: Verify release-shape build
-        run: just build
+      # The dev build is arm64 only. Releases ship a universal binary, so compile
+      # both arches here rather than discovering an x86_64-only break at tag time.
+      - name: Verify release-shape build (universal)
+        run: ./build.sh --release

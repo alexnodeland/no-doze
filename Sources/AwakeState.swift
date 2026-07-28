@@ -66,6 +66,9 @@ enum Event: Equatable {
     case toggle
     case didWake
     case willSleep
+    /// The assertion flags changed while a session may be running. The flags are
+    /// read at spawn time, so a running session has to be re-spawned to adopt them.
+    case flagsChanged
     case quit
 }
 

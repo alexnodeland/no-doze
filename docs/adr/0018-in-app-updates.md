@@ -88,3 +88,19 @@ moved into the covered `UpdatePlan`:
 This does **not** close the gap in "Negative / trade-offs" above: integrity still
 rests on HTTPS + GitHub rather than an EdDSA signature. That remains the follow-up.
 These changes narrow what an accepted download can do, they do not authenticate it.
+
+## Amendment (2026-07-28, part 2) — the download is now verified
+
+The trade-off above said integrity "rests on HTTPS + GitHub". It now also rests on a
+hash. GitHub publishes a per-asset `digest` (`"sha256:<hex>"`); it is carried from the
+release JSON to the installer, which hashes the download with CryptoKit and refuses to
+unpack anything that does not match. Parsing lives in the covered `UpdatePlan` and
+**fails closed** — absent, malformed, or non-SHA-256 digests are rejected rather than
+waved through, since "no digest, carry on" would make the check bypassable by
+malforming one field.
+
+What this buys, precisely: a corrupted or truncated download, and an asset swapped
+after publication, are now rejected. What it does **not** buy: authenticity. The
+digest and the payload come from the same origin, so a compromised publishing account
+can supply a matching pair. The EdDSA-signature follow-up below is still the real fix,
+and it needs a signing key the maintainer creates and guards.

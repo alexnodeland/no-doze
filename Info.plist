@@ -18,6 +18,10 @@
     <string>NoDoze</string>
     <key>CFBundleIconFile</key>
     <string>NoDoze</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.utilities</string>
+    <key>NSHumanReadableCopyright</key>
+    <string>MIT © alexnodeland</string>
     <key>LSMinimumSystemVersion</key>
     <string>26.0</string>
     <key>LSUIElement</key>

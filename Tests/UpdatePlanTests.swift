@@ -93,4 +93,62 @@ final class UpdatePlanTests: XCTestCase {
         XCTAssertNil(UpdatePlan.swapScript(installedPath: "/a", stagedPath: "/tmp/$(id)", workDirPath: "/tmp", pid: 1))
         XCTAssertNil(UpdatePlan.swapScript(installedPath: "/a", stagedPath: "/tmp/s", workDirPath: "/tmp/`id`", pid: 1))
     }
+
+    // MARK: - Download integrity
+
+    private let validHex = String(repeating: "ab12", count: 16)  // 64 hex chars
+
+    func testParsesAGitHubAssetDigest() {
+        XCTAssertEqual(try? UpdatePlan.expectedSHA256(fromAssetDigest: "sha256:\(validHex)").get(), validHex)
+    }
+
+    func testDigestParsingIsCaseInsensitive() {
+        XCTAssertEqual(try? UpdatePlan.expectedSHA256(fromAssetDigest: "SHA256:\(validHex.uppercased())").get(), validHex)
+    }
+
+    /// An absent or unparseable digest must fail closed. Treating it as "no digest,
+    /// carry on" would make the check bypassable by malforming one field.
+    func testAnAbsentOrUnparseableDigestIsRejectedRatherThanSkipped() {
+        let cases: [(String?, UpdatePlan.Rejection)] = [
+            (nil, .missingDigest),
+            ("", .missingDigest),
+            ("deadbeef", .malformedDigest),
+            ("sha256:", .malformedDigest),
+            ("sha256:tooshort", .malformedDigest),
+            ("sha256:\(String(repeating: "z", count: 64))", .malformedDigest),
+            ("sha256:\(validHex)extra", .malformedDigest),
+            ("md5:\(validHex)", .unsupportedDigestAlgorithm),
+            ("sha512:\(validHex)", .unsupportedDigestAlgorithm),
+        ]
+        for (input, expected) in cases {
+            switch UpdatePlan.expectedSHA256(fromAssetDigest: input) {
+            case .success(let hash):
+                XCTFail("\(String(describing: input)) should have been rejected, got \(hash)")
+            case .failure(let rejection):
+                XCTAssertEqual(rejection, expected, "for \(String(describing: input))")
+            }
+        }
+    }
+
+    func testMatchingHashesPass() {
+        XCTAssertNil(UpdatePlan.verifySHA256(expected: validHex, actual: validHex))
+        XCTAssertNil(UpdatePlan.verifySHA256(expected: validHex, actual: validHex.uppercased()))
+    }
+
+    func testAMismatchedHashIsReportedWithBothValues() {
+        let other = String(repeating: "0", count: 64)
+        XCTAssertEqual(
+            UpdatePlan.verifySHA256(expected: validHex, actual: other),
+            .digestMismatch(expected: validHex, actual: other)
+        )
+    }
+
+    func testRequireMatchingSHA256IsSilentOnAMatchAndThrowsOnAMismatch() throws {
+        XCTAssertNoThrow(try UpdatePlan.requireMatchingSHA256(expected: validHex, actual: validHex.uppercased()))
+
+        let other = String(repeating: "0", count: 64)
+        XCTAssertThrowsError(try UpdatePlan.requireMatchingSHA256(expected: validHex, actual: other)) { error in
+            XCTAssertEqual(error as? UpdatePlan.Rejection, .digestMismatch(expected: validHex, actual: other))
+        }
+    }
 }

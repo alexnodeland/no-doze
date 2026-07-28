@@ -39,6 +39,8 @@ final class AppViewModel: ObservableObject {
 
     private var didPerformLaunch = false
     private var updateTimer: Timer?
+    /// The digest published for the currently-offered update, carried to the install.
+    private var availableDigest: String?
 
     init(
         coordinator: SessionCoordinator,
@@ -148,6 +150,11 @@ final class AppViewModel: ObservableObject {
         coordinator.extend(minutes: minutes)
     }
 
+    /// Called after a settings toggle that changes the caffeinate argv.
+    func assertionFlagsChanged() {
+        coordinator.assertionFlagsChanged()
+    }
+
     func stop() {
         coordinator.stop()
     }
@@ -217,7 +224,6 @@ final class AppViewModel: ObservableObject {
 
     func checkForUpdates() {
         updateState = .checking
-        settings.lastUpdateCheck = Date()
         let current = currentVersion
         let autoInstall = settings.autoInstallUpdates
         Task { [weak self] in
@@ -225,7 +231,12 @@ final class AppViewModel: ObservableObject {
             do {
                 let release = try await self.releaseChecker.fetchLatest()
                 let outcome = UpdateCheck.outcome(current: current, release: release, autoInstall: autoInstall)
-                await MainActor.run { self.applyUpdateOutcome(outcome) }
+                await MainActor.run {
+                    // Stamped on completion, not on attempt: a check that never
+                    // reached GitHub should not burn the day's slot.
+                    self.settings.lastUpdateCheck = Date()
+                    self.applyUpdateOutcome(outcome)
+                }
             } catch {
                 await MainActor.run { self.updateState = .failed("Couldn’t reach GitHub.") }
             }
@@ -238,6 +249,7 @@ final class AppViewModel: ObservableObject {
             return
         }
         updateState = .available(version: version, url: url)
+        availableDigest = outcome.digest
         if outcome.shouldNotify {
             notifier.notifyUpdateAvailable(version: version)
         }
@@ -255,12 +267,13 @@ final class AppViewModel: ObservableObject {
 
     private func installUpdate(from url: String) {
         updateState = .installing
+        let digest = availableDigest
         Task { [weak self] in
             guard let self else { return }
             do {
-                try await self.installer.downloadAndInstall(from: url)
+                try await self.installer.downloadAndInstall(from: url, expectedDigest: digest)
             } catch {
-                await MainActor.run { self.updateState = .failed("Update download failed.") }
+                await MainActor.run { self.updateState = .failed("Update failed verification or download.") }
             }
         }
     }

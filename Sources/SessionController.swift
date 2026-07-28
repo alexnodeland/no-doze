@@ -19,6 +19,9 @@ final class SessionController {
     private let settings: Settings
 
     private(set) var state: AwakeState = .idle
+    /// The highest session id ever issued. Held here rather than derived from the
+    /// state, which carries none while idle — see `PlanContext.lastEpoch`.
+    private(set) var lastEpoch: UInt64 = 0
     private var batteryArmed = true
     private var expiryTimer: Cancellable?
     private var ticker: Cancellable?
@@ -57,7 +60,8 @@ final class SessionController {
             pid: pidProvider.currentPID,
             flags: settings.assertionFlags,
             batteryArmed: batteryArmed && settings.autoOffEnabled,
-            batteryLowThreshold: settings.lowBatteryThreshold
+            batteryLowThreshold: settings.lowBatteryThreshold,
+            lastEpoch: lastEpoch
         )
         let plan = TransitionPlanner.plan(state: state, event: event, context: context)
         apply(plan)
@@ -74,6 +78,9 @@ final class SessionController {
         for effect in plan.effects {
             switch effect {
             case .spawn(let argv, let epoch):
+                // Burn the id even if the spawn then fails, so a failed attempt
+                // can never hand its number to the next one.
+                lastEpoch = max(lastEpoch, epoch)
                 engine.setTerminationHandler(epoch: epoch) { [unowned self] in
                     self.handle(.engineTerminated(epoch: epoch))
                 }

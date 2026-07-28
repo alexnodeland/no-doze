@@ -1,6 +1,6 @@
 # Thin mirror of the justfile (see ADR 0005). `just` is the primary runner;
 # this exists for muscle memory. Targets delegate to the same scripts.
-.PHONY: build release test coverage integration shim-audit lint format format-check check clean install setup dev help
+.PHONY: build release test coverage integration smoke shim-audit lint format format-check check clean install setup dev help
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
@@ -21,6 +21,9 @@ coverage: ## Run tests + enforce the hard 100% coverage gate
 
 integration: ## Run integration tests against the real caffeinate
 	@./scripts/integration-test.sh
+
+smoke: build ## End-to-end: drive the built app over nodoze:// (needs a GUI session)
+	@./scripts/smoke-test.sh
 
 shim-audit: ## Audit the I/O shims for logic that belongs in the core
 	@python3 scripts/shim-audit.py

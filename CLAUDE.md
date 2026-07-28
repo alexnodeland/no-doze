@@ -18,6 +18,7 @@ just fmt            # swift-format in place
 just fmt-check      # Format check (CI)
 just check          # lint + fmt + shim-audit + coverage + integration (the CI gate)
 just integration    # Run the real /usr/bin/caffeinate and read real assertions
+just smoke          # Launch the built app and drive it over nodoze:// (GUI session)
 just shim-audit     # Fail if an I/O shim has regrown decision logic
 just dev            # Build and open the app
 just clean          # Remove build artifacts
@@ -45,6 +46,13 @@ A thin `Makefile` mirrors these (ADR 0005).
   reconcile + respawn on `.didWake`. (ADR 0002)
 - **Engine:** spawn `/usr/bin/caffeinate` with `<flags> [-t N] -w <livePID>`. The
   `-w` self-heals an orphaned assertion if NoDoze dies. (ADR 0001)
+- **Epochs are monotonic across idle gaps** — the high-water mark lives on the
+  controller and reaches the planner as `PlanContext.lastEpoch`, so a late callback
+  from a finished session can never alias a live one.
+- **Launch wiring lives in `applicationDidFinishLaunching`, never `.onAppear`.**
+  `MenuBarExtra` content is built lazily, so `.onAppear` does not fire until the
+  popover is first opened — which silently disabled the URL scheme, the hotkey, the
+  trigger monitors, restore-last-session, and update checks. See `AppComposition`.
 
 ## The coverage boundary (read before adding a file)
 

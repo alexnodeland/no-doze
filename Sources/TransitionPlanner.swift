@@ -15,6 +15,13 @@ struct PlanContext {
     /// Whether low-battery auto-off is currently armed (hysteresis state lives in the controller).
     let batteryArmed: Bool
     let batteryLowThreshold: Int
+    /// The highest session id ever issued, carried by the controller.
+    ///
+    /// The state alone cannot supply this: `.idle` holds no epoch, so deriving the
+    /// next id from the state restarted numbering at 1 after every stop, and a
+    /// late callback from a previous session could alias a new one. Epochs are
+    /// documented as monotonically increasing, so this makes them so.
+    var lastEpoch: UInt64 = 0
 }
 
 enum TransitionPlanner {
@@ -41,6 +48,8 @@ enum TransitionPlanner {
             return didWake(state, ctx)
         case .willSleep:
             return Plan(nextState: state, effects: [])
+        case .flagsChanged:
+            return flagsChanged(state, ctx)
         case .quit:
             return deactivate(state)
         }
@@ -64,12 +73,12 @@ enum TransitionPlanner {
         let argv = caffeinateArguments(flags: ctx.flags, seconds: nil, pid: ctx.pid)
         switch state {
         case .idle:
-            let epoch = newEpoch(state)
+            let epoch = newEpoch(state, ctx)
             return Plan(nextState: .awakeIndefinite(epoch: epoch), effects: [.spawn(argv: argv, epoch: epoch)])
         case .awakeIndefinite:
             return Plan(nextState: state, effects: [])
         case .awakeUntil(_, _, let old):
-            let epoch = old + 1
+            let epoch = newEpoch(state, ctx)
             return Plan(
                 nextState: .awakeIndefinite(epoch: epoch),
                 effects: [
@@ -84,7 +93,7 @@ enum TransitionPlanner {
     }
 
     private static func activateTimed(_ state: AwakeState, _ seconds: Int, _ ctx: PlanContext) -> Plan {
-        let epoch = newEpoch(state)
+        let epoch = newEpoch(state, ctx)
         let argv = caffeinateArguments(flags: ctx.flags, seconds: seconds, pid: ctx.pid)
         let next = timedState(seconds: seconds, epoch: epoch, ctx: ctx)
         switch state {
@@ -154,7 +163,7 @@ enum TransitionPlanner {
         guard let clamped = Duration.clamp(seconds) else {
             return Plan(nextState: state, effects: [])
         }
-        let epoch = old + 1
+        let epoch = newEpoch(state, ctx)
         // The new remaining goes through the shared overflow-safe boundary, so no
         // amount of extending can push a single session past `Duration.maxSeconds`
         // — the same ceiling `activate` already enforces via `Duration.clamp`.
@@ -232,6 +241,45 @@ enum TransitionPlanner {
         return Plan(nextState: .idle, effects: effects)
     }
 
+    // MARK: - Assertion flags changed mid-session
+
+    /// `caffeinate` fixes its assertions at spawn, so adopting a settings change
+    /// means re-spawning. Same spawn-before-kill handoff as extend (ADR 0013), and
+    /// the deadline is carried over untouched — only the argv changes, so the
+    /// countdown must not move.
+    private static func flagsChanged(_ state: AwakeState, _ ctx: PlanContext) -> Plan {
+        let epoch = newEpoch(state, ctx)
+        switch state {
+        case .idle:
+            return Plan(nextState: state, effects: [])
+        case .awakeIndefinite(let old):
+            let argv = caffeinateArguments(flags: ctx.flags, seconds: nil, pid: ctx.pid)
+            return Plan(
+                nextState: .awakeIndefinite(epoch: epoch),
+                effects: [
+                    .spawn(argv: argv, epoch: epoch),
+                    .clearTerminationHandler(epoch: old),
+                    .stop(epoch: old),
+                ]
+            )
+        case .awakeUntil(let deadline, let display, let old):
+            let remaining = deadline.secondsRemaining(since: ctx.now)
+            let argv = caffeinateArguments(flags: ctx.flags, seconds: remaining, pid: ctx.pid)
+            return Plan(
+                nextState: .awakeUntil(deadline: deadline, displayDeadline: display, epoch: epoch),
+                effects: [
+                    .spawn(argv: argv, epoch: epoch),
+                    .clearTerminationHandler(epoch: old),
+                    .stop(epoch: old),
+                    .cancelScheduler(epoch: old),
+                    .armScheduler(seconds: remaining, epoch: epoch),
+                    .cancelNotification(epoch: old),
+                    .scheduleNotification(seconds: remaining, epoch: epoch),
+                ]
+            )
+        }
+    }
+
     // MARK: - Sleep / wake (reconciliation)
 
     private static func didWake(_ state: AwakeState, _ ctx: PlanContext) -> Plan {
@@ -251,7 +299,7 @@ enum TransitionPlanner {
                 ]
             )
         }
-        let epoch = old + 1
+        let epoch = newEpoch(state, ctx)
         let display = ctx.wallNow.addingTimeInterval(TimeInterval(remaining))
         let argv = caffeinateArguments(flags: ctx.flags, seconds: remaining, pid: ctx.pid)
         return Plan(
@@ -270,8 +318,12 @@ enum TransitionPlanner {
 
     // MARK: - Helpers
 
-    private static func newEpoch(_ state: AwakeState) -> UInt64 {
-        (state.epoch ?? 0) + 1
+    /// The next session id: one past whichever is higher of the id this state
+    /// carries and the highest ever issued. Both terms matter — the state's id
+    /// keeps a running session's numbering dense, and `lastEpoch` keeps numbering
+    /// monotonic across the idle gaps where the state carries none.
+    private static func newEpoch(_ state: AwakeState, _ ctx: PlanContext) -> UInt64 {
+        max(ctx.lastEpoch, state.epoch ?? 0) + 1
     }
 
     private static func timedState(seconds: Int, epoch: UInt64, ctx: PlanContext) -> AwakeState {

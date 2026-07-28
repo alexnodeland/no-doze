@@ -41,6 +41,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Launch wiring belongs here, not on the popover's `.onAppear`. With
+        // `.menuBarExtraStyle(.window)` the content view is built lazily, so
+        // `.onAppear` does not fire until the user first *opens* the popover —
+        // which left the URL scheme unrouted, the global hotkey unregistered, the
+        // app/display trigger monitors unstarted, restore-last-session unhonoured,
+        // and the update check unrun, all until the icon happened to be clicked.
+        model = AppComposition.model
+        AppComposition.model.performLaunchActions()
+
         resolveStatusItem()
         eventMonitor = NSEvent.addLocalMonitorForEvents(matching: .rightMouseDown) { [weak self] event in
             guard let self,
@@ -86,27 +95,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 }
 
-// MARK: - App entry point
+// MARK: - Composition root
 
-@main
-struct NoDozeApp: App {
-    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @StateObject private var model: AppViewModel
-
-    init() {
+/// Builds the object graph once, reachable from both the `App` and the delegate.
+///
+/// The two entry points need the *same* view model, and neither can hand it to the
+/// other: `@NSApplicationDelegateAdaptor` is not available during `App.init`, and
+/// the delegate cannot reach into an `@StateObject`. Resolving that through a shared
+/// root is what lets launch wiring happen at launch — see `AppDelegate`.
+@MainActor
+enum AppComposition {
+    static let model: AppViewModel = {
         let settings = Settings(store: UserDefaultsStore())
+        let scheduler = TimerScheduler()
         let notifier = Notifier()
         notifier.requestAuthorization()
         let controller = SessionController(
             engine: CaffeinateEngine(),
             clock: SystemMonotonicClock(),
-            scheduler: TimerScheduler(),
+            scheduler: scheduler,
             pidProvider: SystemPIDProvider(),
             notifier: notifier,
             settings: settings
         )
-        let viewModel = AppViewModel(
-            coordinator: SessionCoordinator(controller: controller, settings: settings),
+        return AppViewModel(
+            coordinator: SessionCoordinator(controller: controller, settings: settings, scheduler: scheduler),
             settings: settings,
             loginItem: LoginItem(),
             powerObserver: PowerObserver(),
@@ -117,17 +130,20 @@ struct NoDozeApp: App {
             appMonitor: AppMonitor(),
             displayMonitor: DisplayMonitor()
         )
-        _model = StateObject(wrappedValue: viewModel)
-    }
+    }()
+}
+
+// MARK: - App entry point
+
+@main
+struct NoDozeApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @StateObject private var model = AppComposition.model
 
     var body: some Scene {
         MenuBarExtra {
             PopoverView(model: model)
                 .preferredColorScheme(model.preferredColorScheme)
-                .onAppear {
-                    appDelegate.model = model
-                    model.performLaunchActions()
-                }
         } label: {
             MenuBarLabelView(model: model)
         }

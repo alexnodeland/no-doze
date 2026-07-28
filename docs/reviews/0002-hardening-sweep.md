@@ -151,3 +151,9 @@ Named honestly, so the next reader does not have to rediscover them:
    but never exercised on x86_64.
 6. **No test drives the app end-to-end.** The integration test covers the environment;
    the views and the composition root are still verified only by running the app.
+
+---
+
+**Follow-up:** items 2–6 are closed in [review 0003](0003-closing-the-open-list.md),
+which also found — via the end-to-end test in item 6 — that no launch action ran
+until the popover was first opened.

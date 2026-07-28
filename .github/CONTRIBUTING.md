@@ -29,6 +29,7 @@ just test       # Run unit tests
 just coverage   # Tests + the hard 100% coverage gate
 just integration  # Integration tests against the real /usr/bin/caffeinate
 just shim-audit   # Fail if an I/O shim has regrown decision logic
+just smoke        # End-to-end: drive the built app over nodoze:// (GUI session)
 just lint       # SwiftLint --strict
 just fmt        # Auto-format
 just fmt-check  # Format check (no changes)
@@ -78,6 +79,12 @@ runs against fakes, so `just integration` runs the real binary and reads real
 assertions from `pmset -g assertions`: that the argv is accepted, that `-d`/`-i` hold
 what they claim, and that `-w <pid>` releases everything when the watched process is
 SIGKILLed — the crash-safety promise of [ADR 0001](../docs/adr/0001-caffeinate-subprocess-with-w-selfheal.md).
+
+`just smoke` goes one further and drives the built app itself over `nodoze://`. It is
+**not** in `just check` — it needs a GUI session, and a flaky gate is worse than an
+honest manual step — but run it before a release, or after touching the composition
+root, URL handling, or the engine shim. It is what caught launch wiring that never
+ran until the popover was first opened.
 
 ## Before submitting a PR
 

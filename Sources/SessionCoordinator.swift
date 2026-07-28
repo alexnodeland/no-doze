@@ -27,11 +27,19 @@ struct TriggerInputs: Equatable {
 }
 
 final class SessionCoordinator {
+    /// How long rapid extends are coalesced before one handoff is performed
+    /// (RFC 0001 §6.1 F6). Each extend is a spawn-before-kill handoff, so tapping
+    /// "+15m" five times would otherwise churn five caffeinate children.
+    static let extendDebounceMilliseconds = 250
+
     private let controller: SessionController
     private let settings: Settings
+    private let scheduler: Scheduler
     private let triggers: TriggerCoordinator
     private var inputs = TriggerInputs()
     private var currentDemand = false
+    private var pendingExtendSeconds = 0
+    private var extendDebounce: Cancellable?
 
     /// Fired when a spawn fails start-confirmation (ADR 0013) so the UI can say so.
     var onStartFailure: () -> Void = {}
@@ -40,9 +48,15 @@ final class SessionCoordinator {
     /// Fired with the seconds remaining, roughly once a second while timed.
     var onRemaining: (Int) -> Void = { _ in }
 
-    init(controller: SessionController, settings: Settings, triggers: TriggerCoordinator = TriggerCoordinator()) {
+    init(
+        controller: SessionController,
+        settings: Settings,
+        scheduler: Scheduler,
+        triggers: TriggerCoordinator = TriggerCoordinator()
+    ) {
         self.controller = controller
         self.settings = settings
+        self.scheduler = scheduler
         self.triggers = triggers
 
         controller.onStateChange = { [unowned self] state in self.onStateChange(state) }
@@ -84,11 +98,28 @@ final class SessionCoordinator {
         return seconds
     }
 
+    /// Add time, coalescing taps inside the debounce window into one handoff.
+    /// The accumulation is overflow-safe and the total still goes through the
+    /// planner's own clamp, so coalescing cannot smuggle past the 24-hour ceiling.
     func extend(minutes: Int) {
         guard let seconds = Duration.minutesToSeconds(minutes) else {
             return
         }
-        controller.handle(.extend(seconds: seconds))
+        pendingExtendSeconds = Duration.add(pendingExtendSeconds, seconds)
+        extendDebounce?.cancel()
+        extendDebounce = scheduler.schedule(afterMilliseconds: Self.extendDebounceMilliseconds) { [unowned self] in
+            self.flushPendingExtend()
+        }
+    }
+
+    /// Apply whatever the debounce window accumulated.
+    private func flushPendingExtend() {
+        extendDebounce = nil
+        let seconds = pendingExtendSeconds
+        pendingExtendSeconds = 0
+        if seconds > 0 {
+            controller.handle(.extend(seconds: seconds))
+        }
     }
 
     /// Stop deliberately. The suppression is recorded first: `.deactivate` ends the
@@ -117,6 +148,8 @@ final class SessionCoordinator {
         case .toggle:
             toggle()
         case .extend(let seconds):
+            // A scripted extend is applied immediately: `nodoze://extend` has no
+            // tap-repeat problem, and a caller expects it to have taken effect.
             controller.handle(.extend(seconds: seconds))
         }
     }
@@ -133,6 +166,13 @@ final class SessionCoordinator {
 
     func powerChanged(_ snapshot: BatterySnapshot) {
         controller.handle(.lowPower(snapshot))
+    }
+
+    /// The user changed a setting that affects the caffeinate argv. Adopt it now:
+    /// flags are fixed at spawn, so before this a mid-session change to "allow the
+    /// display to sleep" silently did nothing until the next activation.
+    func assertionFlagsChanged() {
+        controller.handle(.flagsChanged)
     }
 
     /// Restore the previous session at launch, if the user asked for that. The

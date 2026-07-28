@@ -71,3 +71,31 @@ Feature: In-app updates
     Given the download passed validation
     Then integrity still rests on HTTPS and GitHub, not on a signature (ADR 0018)
     And this is a documented, accepted limitation until notarization and Sparkle land
+
+  # --- Verifying what was downloaded (UpdatePlanTests) ------------------------
+
+  Scenario: The downloaded asset must match the digest the release published
+    Given the release lists the asset digest "sha256:<hex>"
+    When the download completes
+    Then its SHA-256 is computed and compared against that digest
+    And a mismatch aborts the install before anything is unpacked
+
+  Scenario Outline: A digest that cannot be trusted fails closed
+    Given the release advertises the digest "<digest>"
+    When the installer prepares to download
+    Then it refuses with "<verdict>" before fetching anything
+
+    Examples:
+      | digest              | verdict                    |
+      | (absent)            | missingDigest              |
+      | deadbeef            | malformedDigest            |
+      | sha256:tooshort     | malformedDigest            |
+      | md5:<32 hex>        | unsupportedDigestAlgorithm |
+      | sha512:<hex>        | unsupportedDigestAlgorithm |
+
+  Scenario: A matching digest is integrity, not authenticity
+    Given the digest matched
+    Then a corrupted, truncated, or post-publication-swapped asset is rejected
+    But the digest and the payload come from the same origin
+    And a compromised publishing account could supply a matching pair
+    And real authenticity still awaits the signature in ADR 0018's follow-up

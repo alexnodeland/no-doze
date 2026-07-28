@@ -43,14 +43,26 @@ struct SettingsView: View {
 
             Section("Staying awake") {
                 Toggle("Allow the display to sleep (keep only the system awake)", isOn: $allowDisplaySleep)
-                    .onChange(of: allowDisplaySleep) { model.settings.allowDisplaySleep = allowDisplaySleep }
+                    .onChange(of: allowDisplaySleep) {
+                        model.settings.allowDisplaySleep = allowDisplaySleep
+                        model.assertionFlagsChanged()
+                    }
                 Toggle("Keep awake with the lid closed", isOn: $clamshellAC)
-                    .onChange(of: clamshellAC) { model.settings.clamshellAC = clamshellAC }
+                    .onChange(of: clamshellAC) {
+                        model.settings.clamshellAC = clamshellAC
+                        model.assertionFlagsChanged()
+                    }
                 Text("Lid-closed only works on AC power — macOS sleeps a closed lid on battery regardless.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                Text("Changes apply to a running session immediately, without losing the countdown.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 Toggle("Also keep disks from sleeping (advanced)", isOn: $preventDiskIdle)
-                    .onChange(of: preventDiskIdle) { model.settings.preventDiskIdle = preventDiskIdle }
+                    .onChange(of: preventDiskIdle) {
+                        model.settings.preventDiskIdle = preventDiskIdle
+                        model.assertionFlagsChanged()
+                    }
             }
 
             Section("Quick durations") {

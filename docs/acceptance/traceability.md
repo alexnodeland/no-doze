@@ -8,13 +8,13 @@ criteria ([RFC 0001 §7](../rfcs/0001-nodoze.md#7-acceptance-criteria)).
 
 | Feature file | Primary test file(s) | RFC AC |
 |---|---|---|
-| [activation.feature](activation.feature) | `TransitionPlannerTests`, `SessionControllerTests`, `CaffeinateArgumentsTests` | AC-1, AC-2, AC-3 |
+| [activation.feature](activation.feature) | `TransitionPlannerTests`, `SessionControllerTests`, `CaffeinateArgumentsTests`, **`scripts/smoke-test.sh`** (launch wiring) | AC-1, AC-2, AC-3 |
 | [deactivation.feature](deactivation.feature) | `TransitionPlannerTests`, `SessionControllerTests` | AC-4 |
-| [extend.feature](extend.feature) | `TransitionPlannerTests`, `SessionControllerTests` | AC-5 |
+| [extend.feature](extend.feature) | `TransitionPlannerTests`, `SessionControllerTests`, `SessionCoordinatorTests` (debounce) | AC-5 |
 | [expiry-and-notification.feature](expiry-and-notification.feature) | `TransitionPlannerTests`, `SessionControllerTests` | AC-6 |
 | [sleep-wake-survival.feature](sleep-wake-survival.feature) | `TransitionPlannerTests`, `SessionControllerTests` | AC-7 |
 | [crash-safety.feature](crash-safety.feature) | `CaffeinateArgumentsTests`, `TransitionPlannerTests`, **`scripts/integration-test.sh`** (real binary) | AC-8 |
-| [assertion-flags.feature](assertion-flags.feature) | `CaffeinateArgumentsTests` | AC-1, AC-2 |
+| [assertion-flags.feature](assertion-flags.feature) | `CaffeinateArgumentsTests`, `TransitionPlannerTests`, `SessionCoordinatorTests` | AC-1, AC-2 |
 | [presets-and-custom-duration.feature](presets-and-custom-duration.feature) | `SettingsTests`, `DurationTests` | AC-1 |
 | [countdown-formatting.feature](countdown-formatting.feature) | `DurationFormatterTests` | AC-12 |
 | [url-scheme.feature](url-scheme.feature) | `AwakeRouteTests` | AC-11 |
@@ -59,3 +59,4 @@ enforced separately and run as part of `just check`:
 |---|---|
 | [`scripts/integration-test.sh`](../../scripts/integration-test.sh) | The real `/usr/bin/caffeinate` accepts our argv, holds the assertions we claim, and releases everything when the `-w` process is SIGKILLed (ADR 0001). |
 | [`scripts/shim-audit.py`](../../scripts/shim-audit.py) | No excluded I/O shim has regrown decision logic — the premise the 100% gate's honesty rests on (ADR 0006, ADR 0012). |
+| [`scripts/smoke-test.sh`](../../scripts/smoke-test.sh) | The built app itself works: launch wiring runs at launch, `nodoze://` is routed, a real child is spawned and released. **Not in `just check`** — it needs a GUI session. |

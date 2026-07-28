@@ -50,13 +50,22 @@ enum UpdateCheck {
         let availableVersion: String?
         /// The zip to download, when one is available *and* the release has an asset.
         let downloadURL: String?
+        /// The digest published for that asset, carried to the installer, which
+        /// refuses to install without it.
+        var digest: String?
         /// Whether to post the "update available" notification.
         let shouldNotify: Bool
         /// Whether to begin installing without asking (the auto-install setting).
         let shouldInstall: Bool
 
         /// Nothing to do — either up to date, or newer but with no installable asset.
-        static let upToDate = Outcome(availableVersion: nil, downloadURL: nil, shouldNotify: false, shouldInstall: false)
+        static let upToDate = Outcome(
+            availableVersion: nil,
+            downloadURL: nil,
+            digest: nil,
+            shouldNotify: false,
+            shouldInstall: false
+        )
     }
 
     /// The full post-fetch decision, including the "newer but no downloadable asset"
@@ -67,7 +76,13 @@ enum UpdateCheck {
         guard info.isAvailable, let url = info.downloadURL else {
             return .upToDate
         }
-        return Outcome(availableVersion: info.version, downloadURL: url, shouldNotify: true, shouldInstall: autoInstall)
+        return Outcome(
+            availableVersion: info.version,
+            downloadURL: url,
+            digest: release.zipAssetDigest,
+            shouldNotify: true,
+            shouldInstall: autoInstall
+        )
     }
 
     private static func components(_ version: String) -> [Int] {

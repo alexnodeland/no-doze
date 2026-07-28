@@ -10,6 +10,7 @@
 // covered `UpdatePlan`. This file is download, unzip, spawn.
 
 import AppKit
+import CryptoKit
 import Foundation
 
 final class UpdateInstaller: UpdateInstalling {
@@ -19,14 +20,19 @@ final class UpdateInstaller: UpdateInstalling {
         case unsafePaths
     }
 
-    func downloadAndInstall(from urlString: String) async throws {
+    func downloadAndInstall(from urlString: String, expectedDigest: String?) async throws {
         if let rejection = UpdatePlan.validateDownload(urlString) {
             throw InstallError.rejectedURL(rejection)
         }
+        // Fail closed before fetching: an asset we cannot pin a hash to is not
+        // installed at all, rather than installed unverified.
+        let expectedHash = try UpdatePlan.expectedSHA256(fromAssetDigest: expectedDigest).get()
         guard let url = URL(string: urlString) else {
             throw InstallError.rejectedURL(.malformedURL)
         }
         let (downloaded, _) = try await URLSession.shared.download(from: url)
+
+        try UpdatePlan.requireMatchingSHA256(expected: expectedHash, actual: try Self.sha256Hex(ofFileAt: downloaded))
 
         let fileManager = FileManager.default
         let workDir = fileManager.temporaryDirectory.appendingPathComponent("nodoze-update-\(UUID().uuidString)")
@@ -62,6 +68,18 @@ final class UpdateInstaller: UpdateInstalling {
         try installer.run()  // detached; survives our termination
 
         await MainActor.run { NSApp.terminate(nil) }
+    }
+
+    /// Hash the download incrementally — an app bundle zip should not have to be
+    /// resident in memory to be checked.
+    private static func sha256Hex(ofFileAt url: URL) throws -> String {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty {
+            hasher.update(data: chunk)
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     private func runProcess(_ path: String, _ arguments: [String]) throws {

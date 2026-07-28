@@ -59,12 +59,13 @@ final class UpdateCheckTests: XCTestCase {
     // MARK: - Post-fetch outcome
 
     func testOutcomeOffersAnAvailableUpdate() {
-        let release = GitHubRelease(tagName: "v1.1.0", zipAssetURL: "https://zip")
+        let release = GitHubRelease(tagName: "v1.1.0", zipAssetURL: "https://zip", zipAssetDigest: "sha256:abc")
         let outcome = UpdateCheck.outcome(current: "1.0.0", release: release, autoInstall: false)
         XCTAssertEqual(outcome.availableVersion, "v1.1.0")
         XCTAssertEqual(outcome.downloadURL, "https://zip")
         XCTAssertTrue(outcome.shouldNotify)
         XCTAssertFalse(outcome.shouldInstall)
+        XCTAssertEqual(outcome.digest, "sha256:abc", "the digest must reach the installer")
     }
 
     func testOutcomeInstallsWhenAutoInstallIsOn() {
