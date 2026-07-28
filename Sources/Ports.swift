@@ -65,7 +65,8 @@ enum LoginItemRawStatus: Equatable {
 
 /// Checks GitHub Releases for updates. Async; never in coverage.
 protocol ReleaseChecking: AnyObject {
-    func fetchLatest() async throws -> GitHubRelease
+    /// `bypassingCache` forces a network round-trip; see `UpdateCheckTrigger`.
+    func fetchLatest(bypassingCache: Bool) async throws -> GitHubRelease
 }
 
 /// Downloads an update zip, swaps the running app bundle, and relaunches. Async;
@@ -73,8 +74,9 @@ protocol ReleaseChecking: AnyObject {
 protocol UpdateInstalling: AnyObject {
     /// `expectedDigest` is GitHub's `"sha256:<hex>"` for the asset. The installer
     /// verifies the bytes it downloaded against it and refuses to install on any
-    /// mismatch, or if it is absent.
-    func downloadAndInstall(from urlString: String, expectedDigest: String?) async throws
+    /// mismatch, or if it is absent. `signatureURL` is the detached `.sig` asset,
+    /// required when this build has a trusted public key compiled in.
+    func downloadAndInstall(from urlString: String, expectedDigest: String?, signatureURL: String?) async throws
 }
 
 /// A minimal GitHub Release used by the synchronous update decision (ADR 0009 logic).
@@ -85,6 +87,8 @@ struct GitHubRelease: Equatable {
     /// The asset digest GitHub publishes alongside it, verbatim (`"sha256:<hex>"`).
     /// Checked against the bytes actually downloaded before anything is installed.
     var zipAssetDigest: String?
+    /// Download URL of the detached `.sig` asset, when the release carries one.
+    var signatureAssetURL: String?
 }
 
 /// A point-in-time battery reading (ADR 0014).

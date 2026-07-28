@@ -107,7 +107,8 @@ Sources/
 ├── SessionController.swift   — applies Effects via ports; epoch keys, hysteresis
 ├── SessionCoordinator.swift  — intent + the manual-vs-trigger ordering rules
 ├── SessionDisplay.swift      — session state -> menu-bar presentation + VoiceOver
-├── UpdatePlan.swift          — download validation + the bundle-swap command
+├── UpdatePlan.swift          — download validation, digest check, bundle-swap command
+├── UpdateSignature.swift     — is a signature required, and does this one satisfy it
 ├── AwakeState.swift          — AwakeState / AwakeMode / MonoInstant / Event / Effect
 ├── Ports.swift               — the port protocols + shared value types
 ├── CaffeinateArguments.swift — argv builder + AssertionFlags
@@ -135,6 +136,7 @@ Sources/
 ├── LoginItem.swift           — SMAppService
 ├── Notifier.swift            — UNUserNotificationCenter
 ├── ReleaseChecker.swift      — URLSession (GitHub Releases)
+├── SignatureFetcher.swift    — URLSession + CryptoKit Ed25519 verification
 ├── UpdateInstaller.swift     — download, unpack, spawn the swap (decisions in UpdatePlan)
 ├── HotkeyManager.swift       — Carbon RegisterEventHotKey
 ├── AppMonitor.swift          — NSWorkspace running applications

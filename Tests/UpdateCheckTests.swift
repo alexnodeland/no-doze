@@ -88,4 +88,19 @@ final class UpdateCheckTests: XCTestCase {
         XCTAssertFalse(outcome.shouldNotify)
         XCTAssertFalse(outcome.shouldInstall)
     }
+
+    func testOutcomeCarriesTheSignatureAssetToTheInstaller() {
+        let release = GitHubRelease(
+            tagName: "v2.0.0",
+            zipAssetURL: "https://zip",
+            zipAssetDigest: "sha256:abc",
+            signatureAssetURL: "https://zip.sig"
+        )
+        let outcome = UpdateCheck.outcome(current: "1.0.0", release: release, autoInstall: false)
+        XCTAssertEqual(outcome.signatureURL, "https://zip.sig")
+    }
+
+    func testUpToDateCarriesNoSignature() {
+        XCTAssertNil(UpdateCheck.Outcome.upToDate.signatureURL)
+    }
 }

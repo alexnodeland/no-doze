@@ -39,8 +39,10 @@ final class AppViewModel: ObservableObject {
 
     private var didPerformLaunch = false
     private var updateTimer: Timer?
-    /// The digest published for the currently-offered update, carried to the install.
+    /// The digest and detached signature published for the currently-offered
+    /// update, carried to the install.
     private var availableDigest: String?
+    private var availableSignatureURL: String?
 
     init(
         coordinator: SessionCoordinator,
@@ -219,17 +221,22 @@ final class AppViewModel: ObservableObject {
         else {
             return
         }
-        checkForUpdates()
+        checkForUpdates(trigger: .automatic)
     }
 
+    /// The Settings button. Always hits the network — see `UpdateCheckTrigger`.
     func checkForUpdates() {
+        checkForUpdates(trigger: .user)
+    }
+
+    private func checkForUpdates(trigger: UpdateCheckTrigger) {
         updateState = .checking
         let current = currentVersion
         let autoInstall = settings.autoInstallUpdates
         Task { [weak self] in
             guard let self else { return }
             do {
-                let release = try await self.releaseChecker.fetchLatest()
+                let release = try await self.releaseChecker.fetchLatest(bypassingCache: trigger.bypassesCache)
                 let outcome = UpdateCheck.outcome(current: current, release: release, autoInstall: autoInstall)
                 await MainActor.run {
                     // Stamped on completion, not on attempt: a check that never
@@ -250,6 +257,7 @@ final class AppViewModel: ObservableObject {
         }
         updateState = .available(version: version, url: url)
         availableDigest = outcome.digest
+        availableSignatureURL = outcome.signatureURL
         if outcome.shouldNotify {
             notifier.notifyUpdateAvailable(version: version)
         }
@@ -268,10 +276,11 @@ final class AppViewModel: ObservableObject {
     private func installUpdate(from url: String) {
         updateState = .installing
         let digest = availableDigest
+        let signatureURL = availableSignatureURL
         Task { [weak self] in
             guard let self else { return }
             do {
-                try await self.installer.downloadAndInstall(from: url, expectedDigest: digest)
+                try await self.installer.downloadAndInstall(from: url, expectedDigest: digest, signatureURL: signatureURL)
             } catch {
                 await MainActor.run { self.updateState = .failed("Update failed verification or download.") }
             }

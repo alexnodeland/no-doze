@@ -1,0 +1,108 @@
+# Maintainer setup — the two things only you can turn on
+
+Everything else in NoDoze works out of the box. These two require credentials that
+belong to a person, not a repository, so the code paths are built and inert until you
+supply them. Both are safe to leave off; this document exists so "off" is a decision
+rather than an oversight.
+
+Neither can be done by a contributor or an agent working in the repo. Both take a few
+minutes, once.
+
+---
+
+## 1. Update authenticity (Ed25519 signing)
+
+**What is true today.** NoDoze verifies the SHA-256 digest GitHub publishes for the
+release asset, and refuses to install anything that does not match, or that carries no
+digest at all. That proves the bytes were not corrupted, truncated, or swapped after
+publication.
+
+**What is not.** It does not prove the release came from *you*. The digest and the
+payload are served by the same origin, so anyone who can publish a release can publish
+a matching pair — a compromised GitHub account, or a token with `contents: write`.
+Closing that needs a signature made with a key GitHub never sees.
+
+### Turning it on
+
+```bash
+./scripts/generate-signing-key.sh
+```
+
+It prints two things:
+
+1. **A private key.** Store it as the repository secret `UPDATE_SIGNING_KEY`:
+   ```bash
+   gh secret set UPDATE_SIGNING_KEY < private-key.pem   # then delete the file
+   ```
+2. **A public key** (base64, 32 bytes). Paste it into
+   `UpdateSignature.trustedPublicKeyBase64` in `Sources/UpdateSignature.swift` and
+   commit it. It is public by design — it only verifies.
+
+Then cut a release as usual. The workflow signs the asset's digest whenever the
+secret exists, and publishes `NoDoze-universal.zip.sig` alongside the archive. Without
+the secret, the release still builds and a CI warning records that it is unsigned.
+
+### Two consequences to weigh before you do it
+
+- **Enforcement is one-way, per installed version.** A build compiled with a public
+  key requires a valid signature for every future update, and nothing served over the
+  network can talk it out of that — the key is already on the user's disk. That is the
+  point. It also means the first signed release must actually be signed, or clients
+  running it will reject the *next* one.
+- **Losing the private key bricks updates.** Every client already running a
+  signature-enforcing build will refuse all subsequent updates, and those users will
+  have to reinstall by hand. Back it up somewhere durable before you ship a build
+  containing the public key.
+
+There is no rush. The digest check is a real improvement on nothing, and the signing
+step can be turned on at any later release.
+
+---
+
+## 2. Code signing and notarization (Developer ID)
+
+**What is true today.** Releases are ad-hoc signed. macOS Gatekeeper does not trust
+ad-hoc signatures from the internet, so users who download manually must run:
+
+```bash
+xattr -cr /Applications/NoDoze.app
+```
+
+The Homebrew cask handles this for its users; manual downloaders hit the warning.
+
+**What it needs.** An Apple Developer Program membership ($99/yr) and a Developer ID
+Application certificate. This cannot be scripted around — Gatekeeper trusts Apple's
+chain, and only Apple issues into it.
+
+### Turning it on
+
+Set four repository secrets:
+
+| Secret | What it is |
+|---|---|
+| `APPLE_CERTIFICATE` | Developer ID Application cert, exported as `.p12`, base64-encoded |
+| `APPLE_CERTIFICATE_PASSWORD` | the password you set on that `.p12` |
+| `NOTARIZE_APPLE_ID` | the Apple ID that owns the membership |
+| `NOTARIZE_PASSWORD` | an app-specific password for that Apple ID |
+| `NOTARIZE_TEAM_ID` | your 10-character team identifier |
+| `CODESIGN_IDENTITY` | e.g. `Developer ID Application: Your Name (TEAMID)` |
+
+`release.yml` already imports the certificate, stores notarization credentials, signs
+with the hardened runtime and the app's entitlements, submits to `notarytool`, waits,
+staples the ticket, and re-zips. All of it is gated on the secrets being present.
+
+**Caveat, stated plainly:** that path has never executed, because the secrets have
+never existed. It is written to the documented shape of `notarytool` and `codesign`,
+and its conditions were tightened so they cannot silently skip — but the first release
+after you add the secrets is its first real run. Watch that one.
+
+---
+
+## Where this is tracked
+
+- [ADR 0018](adr/0018-in-app-updates.md) — why in-app updates are shaped this way, and
+  the signature follow-up.
+- [ADR 0011](adr/0011-distribution-homebrew-cask.md) — the cask, which is why most
+  users never see the Gatekeeper prompt.
+- [Review 0004](reviews/0004-update-integrity.md) — the change that added digest
+  verification and this signing path.

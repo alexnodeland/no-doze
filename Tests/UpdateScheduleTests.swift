@@ -27,4 +27,16 @@ final class UpdateScheduleTests: XCTestCase {
         let now = epoch.addingTimeInterval(UpdateSchedule.dailyInterval)
         XCTAssertTrue(UpdateSchedule.isCheckDue(lastCheck: lastCheck, now: now))
     }
+
+    // MARK: - Check trigger (cache policy)
+
+    /// GitHub serves the releases endpoint with max-age=60, so a cached answer to a
+    /// button press is indistinguishable from a broken button.
+    func testAUserInitiatedCheckBypassesTheCache() {
+        XCTAssertTrue(UpdateCheckTrigger.user.bypassesCache)
+    }
+
+    func testTheDailyPollMayUseTheCache() {
+        XCTAssertFalse(UpdateCheckTrigger.automatic.bypassesCache)
+    }
 }

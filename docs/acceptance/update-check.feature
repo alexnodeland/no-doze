@@ -53,3 +53,18 @@ Feature: Know when a new version is available
     When pickUpdate(current: "1.0.0", release:) is evaluated
     Then the result's downloadURL is nil
     And the decision is reached synchronously without any network call
+
+  # --- Cache policy (UpdateScheduleTests) -------------------------------------
+
+  Scenario: Pressing "Check Now" always reaches the network
+    Given GitHub serves the releases endpoint with "cache-control: max-age=60"
+    And a check ran less than a minute ago
+    When the user presses "Check Now"
+    Then the request ignores any locally cached response
+    And a release published in the meantime is seen immediately
+
+  Scenario: The daily automatic poll may use the cache
+    Given the daily check is due
+    When it runs
+    Then it uses the normal protocol cache policy
+    And nothing is waiting on the answer

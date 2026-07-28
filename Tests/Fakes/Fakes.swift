@@ -190,3 +190,26 @@ final class FakePowerObserver: SystemPowerObserving {
     private(set) var started = false
     func start() { started = true }
 }
+
+/// Records update-check fetches, including whether the cache was bypassed.
+final class FakeReleaseChecker: ReleaseChecking {
+    var release = GitHubRelease(tagName: "v9.9.9", zipAssetURL: "https://github.com/a/NoDoze-universal.zip", zipAssetDigest: nil)
+    var error: Error?
+    private(set) var bypassedCache: [Bool] = []
+
+    func fetchLatest(bypassingCache: Bool) async throws -> GitHubRelease {
+        bypassedCache.append(bypassingCache)
+        if let error {
+            throw error
+        }
+        return release
+    }
+}
+
+final class FakeUpdateInstaller: UpdateInstalling {
+    private(set) var calls: [(url: String, digest: String?, signature: String?)] = []
+
+    func downloadAndInstall(from urlString: String, expectedDigest: String?, signatureURL: String?) async throws {
+        calls.append((urlString, expectedDigest, signatureURL))
+    }
+}

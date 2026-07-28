@@ -25,6 +25,7 @@ jobs:
       NOTARIZE_APPLE_ID: ${{ secrets.NOTARIZE_APPLE_ID }}
       NOTARIZE_PASSWORD: ${{ secrets.NOTARIZE_PASSWORD }}
       NOTARIZE_TEAM_ID: ${{ secrets.NOTARIZE_TEAM_ID }}
+      UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -74,6 +75,30 @@ jobs:
       - name: Create stable-named archive for Homebrew
         run: cp "build/NoDoze-${{ steps.version.outputs.version }}.zip" build/NoDoze-universal.zip
 
+      # Sign the archive's SHA-256 with the Ed25519 update key, if one is configured.
+      # Clients that ship a matching public key refuse any update whose signature
+      # does not verify; clients without one fall back to the digest check alone.
+      # See scripts/generate-signing-key.sh and ADR 0018.
+      - name: Sign the update digest
+        if: env.UPDATE_SIGNING_KEY != ''
+        run: |
+          set -euo pipefail
+          KEY="$RUNNER_TEMP/update-signing.pem"
+          printf '%s' "$UPDATE_SIGNING_KEY" > "$KEY"
+          chmod 600 "$KEY"
+          DIGEST="$(shasum -a 256 build/NoDoze-universal.zip | cut -d' ' -f1)"
+          printf '%s' "$DIGEST" > "$RUNNER_TEMP/digest.txt"
+          openssl pkeyutl -sign -inkey "$KEY" -rawin \
+            -in "$RUNNER_TEMP/digest.txt" -out "$RUNNER_TEMP/sig.bin"
+          base64 < "$RUNNER_TEMP/sig.bin" | tr -d '\n' > build/NoDoze-universal.zip.sig
+          rm -f "$KEY"
+          echo "Signed digest ${DIGEST}"
+
+      - name: Warn when updates are unsigned
+        if: env.UPDATE_SIGNING_KEY == ''
+        run: |
+          echo "::warning title=Unsigned update::No UPDATE_SIGNING_KEY secret. This release carries no signature, so clients verify integrity (SHA-256) but not authenticity. Run scripts/generate-signing-key.sh to enable it."
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -83,3 +108,4 @@ jobs:
           files: |
             build/NoDoze-${{ steps.version.outputs.version }}.zip
             build/NoDoze-universal.zip
+            build/NoDoze-universal.zip.sig

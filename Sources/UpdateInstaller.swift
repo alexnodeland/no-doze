@@ -18,9 +18,10 @@ final class UpdateInstaller: UpdateInstalling {
         case rejectedURL(UpdatePlan.Rejection)
         case noAppInArchive
         case unsafePaths
+        case signatureRejected(UpdateSignature.Verdict)
     }
 
-    func downloadAndInstall(from urlString: String, expectedDigest: String?) async throws {
+    func downloadAndInstall(from urlString: String, expectedDigest: String?, signatureURL: String?) async throws {
         if let rejection = UpdatePlan.validateDownload(urlString) {
             throw InstallError.rejectedURL(rejection)
         }
@@ -32,7 +33,17 @@ final class UpdateInstaller: UpdateInstalling {
         }
         let (downloaded, _) = try await URLSession.shared.download(from: url)
 
-        try UpdatePlan.requireMatchingSHA256(expected: expectedHash, actual: try Self.sha256Hex(ofFileAt: downloaded))
+        let actualHash = try Self.sha256Hex(ofFileAt: downloaded)
+        try UpdatePlan.requireMatchingSHA256(expected: expectedHash, actual: actualHash)
+        // Authenticity. Every rule — whether a signature is required at all, and what
+        // each failure means — is the covered UpdateSignature; this only fetches the
+        // detached signature and lends CryptoKit's verifier.
+        let message = UpdateSignature.signedMessage(forSHA256Hex: actualHash)
+        try UpdateSignature.require(
+            publicKeyBase64: UpdateSignature.trustedPublicKeyBase64,
+            signatureBase64: await SignatureFetcher.fetch(from: signatureURL),
+            isValid: { SignatureFetcher.isValidEd25519(signature: $0, publicKey: $1, message: message) }
+        )
 
         let fileManager = FileManager.default
         let workDir = fileManager.temporaryDirectory.appendingPathComponent("nodoze-update-\(UUID().uuidString)")

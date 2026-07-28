@@ -180,3 +180,9 @@ to lift the two decisions (`expectedSHA256`, `requireMatchingSHA256`) into
 to 5 with the reason recorded beside the number: the residual is a streaming read
 loop, which is mechanism. That is the tool working as intended — not a wall, a
 prompt to argue the case in the diff.
+
+---
+
+**Follow-up:** item 1 is addressed in [review 0004](0004-update-integrity.md), which
+builds the signature path and documents the maintainer actions that activate it. That
+review also fixes a "Check Now" caching bug reported from the field.

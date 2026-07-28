@@ -53,6 +53,8 @@ enum UpdateCheck {
         /// The digest published for that asset, carried to the installer, which
         /// refuses to install without it.
         var digest: String?
+        /// The detached signature asset, when the release carries one.
+        var signatureURL: String?
         /// Whether to post the "update available" notification.
         let shouldNotify: Bool
         /// Whether to begin installing without asking (the auto-install setting).
@@ -63,6 +65,7 @@ enum UpdateCheck {
             availableVersion: nil,
             downloadURL: nil,
             digest: nil,
+            signatureURL: nil,
             shouldNotify: false,
             shouldInstall: false
         )
@@ -80,6 +83,7 @@ enum UpdateCheck {
             availableVersion: info.version,
             downloadURL: url,
             digest: release.zipAssetDigest,
+            signatureURL: release.signatureAssetURL,
             shouldNotify: true,
             shouldInstall: autoInstall
         )
