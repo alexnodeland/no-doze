@@ -16,10 +16,30 @@ minutes, once.
 > key is committed, and every release from v0.5.0 onward is signed. The instructions
 > remain for reference and for key rotation.
 >
-> **The private key lives outside this repository.** It was written to
-> `~/nodoze-update-signing-key.pem` on the maintainer's machine. Move it into a
-> password manager and delete the file — if it is lost, every client running a
-> signature-enforcing build will refuse all future updates.
+> **Where the private key lives.** Two independent copies, no plaintext file:
+>
+> | Copy | Used by | Retrieve with |
+> |---|---|---|
+> | macOS login keychain | the maintainer, for recovery | see below |
+> | `UPDATE_SIGNING_KEY` repo secret | the release workflow | write-only; GitHub never reveals it |
+>
+> ```bash
+> security find-generic-password -a nodoze-update-signing \
+>   -s "NoDoze Update Signing Key (Ed25519 private)" -w | xxd -r -p > key.pem
+> ```
+>
+> The `xxd -r -p` is required, not optional: `security -w` hex-encodes any value
+> containing newlines, so piping it straight to a file yields a hex blob that
+> OpenSSL rejects with a misleading "unsupported ... EncryptedPrivateKeyInfo".
+>
+> The stored copy has no trailing newline (the keychain drops it). That is harmless
+> — PEM does not require one, and the retrieved key has been verified to sign and
+> verify correctly against the shipped public key.
+>
+> **If both copies are lost, in-app updates are permanently broken** for every
+> client on v0.5.0 or later: they hold the public key and will refuse anything they
+> cannot verify. Recovery would mean shipping a new key and asking every user to
+> reinstall by hand.
 
 
 **What is true today.** NoDoze verifies the SHA-256 digest GitHub publishes for the
@@ -69,7 +89,13 @@ step can be turned on at any later release.
 
 ---
 
-## 2. Code signing and notarization (Developer ID)
+## 2. Code signing and notarization (Developer ID) — ⏸ deliberately deferred
+
+> **Decision (2026-07-28):** left inactive; there is no Apple Developer ID. This is a
+> considered choice, not an oversight — do not re-raise it as a finding. Manual
+> downloaders need `xattr -cr`; Homebrew cask users are unaffected. Revisit if and
+> when a membership exists.
+
 
 **What is true today.** Releases are ad-hoc signed. macOS Gatekeeper does not trust
 ad-hoc signatures from the internet, so users who download manually must run:
