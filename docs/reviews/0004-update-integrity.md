@@ -123,9 +123,12 @@ it is trusted.
 
 ## Still open
 
-One item, and it is not a code change:
+**Update signing was activated immediately after this review** — the key was
+generated, `UPDATE_SIGNING_KEY` set, and the public key committed, so v0.5.0 is the
+first signed release and every build from it onward enforces.
 
-1. **Activate signing and notarization.** Both are maintainer actions with real
-   consequences, documented in [MAINTAINER-SETUP.md](../MAINTAINER-SETUP.md). Until
-   then: updates are integrity-checked but unsigned, and manual downloads need
-   `xattr -cr`.
+One item remains, and it is not a code change:
+
+1. **Notarization.** Needs an Apple Developer Program membership and a Developer ID
+   certificate — see [MAINTAINER-SETUP.md](../MAINTAINER-SETUP.md). Until then manual
+   downloads need `xattr -cr`; Homebrew cask users are unaffected.

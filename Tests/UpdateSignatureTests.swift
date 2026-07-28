@@ -22,10 +22,20 @@ final class UpdateSignatureTests: XCTestCase {
         XCTAssertEqual(UpdateSignature.requirement(publicKeyBase64: key), .required)
     }
 
-    /// The shipped default. This asserts the *current* activation state rather than a
-    /// desirable one: until a key is committed, updates rest on the digest alone.
-    func testThisBuildShipsWithoutAKeyYet() {
-        XCTAssertEqual(UpdateSignature.requirement(), .notEnforced)
+    /// Signing is ACTIVE as of v0.5.0: a key is compiled in, so this build refuses
+    /// any update it cannot verify. If this test ever fails, someone has emptied the
+    /// trusted key — which would silently downgrade every future update to
+    /// digest-only, so it must not happen by accident.
+    func testThisBuildEnforcesSignatures() {
+        XCTAssertEqual(UpdateSignature.requirement(), .required)
+        XCTAssertFalse(UpdateSignature.trustedPublicKeyBase64.isEmpty)
+    }
+
+    /// The compiled-in key must be something CryptoKit can actually use — a typo
+    /// here would make every update fail verification after release.
+    func testTheCompiledInKeyIsAWellFormedEd25519PublicKey() {
+        let decoded = Data(base64Encoded: UpdateSignature.trustedPublicKeyBase64)
+        XCTAssertEqual(decoded?.count, 32, "an Ed25519 public key is 32 raw bytes")
     }
 
     // MARK: - Verdicts

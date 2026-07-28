@@ -40,7 +40,7 @@ enum UpdateSignature {
     ///
     /// Deliberately a compile-time constant rather than anything fetched: a key the
     /// attacker can also supply proves nothing.
-    static let trustedPublicKeyBase64 = ""
+    static let trustedPublicKeyBase64 = "46q5m0SKuaGcsK7GD8TsPThOrM6qGfbKy9kna1VFX9g="
 
     /// Whether this build enforces signatures at all.
     ///

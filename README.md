@@ -38,7 +38,7 @@
 
 🔗 **Scriptable** — Drive it from Terminal, Shortcuts, Raycast, or anywhere with `nodoze://` URLs: `start?minutes=30`, `start` (indefinite), `stop`, `toggle`, `extend?minutes=15`.
 
-⬆️ **In-app updates** — Checks daily, notifies you when a new version is out, and installs it with one click (**Update & Relaunch**) — no hunting the Releases page. Optional fully-automatic install. Every download is verified against the SHA-256 digest GitHub publishes, and refused if it does not match.
+⬆️ **In-app updates** — Checks daily, notifies you when a new version is out, and installs it with one click (**Update & Relaunch**) — no hunting the Releases page. Optional fully-automatic install. Every download is verified against the SHA-256 digest GitHub publishes **and an Ed25519 signature**, and refused if either fails.
 
 ⚙️ **Native & tidy** — Launch at login, light/dark/system appearance, expiry notification. Runs as a pure menu-bar agent with no Dock icon.
 
@@ -90,9 +90,8 @@ fully testable — see [`CLAUDE.md`](CLAUDE.md) and
 
 ## 🔐 Maintainers
 
-Two things are built but inactive until credentials exist: Ed25519 **update signing**
-and Apple **notarization**. See [`docs/MAINTAINER-SETUP.md`](docs/MAINTAINER-SETUP.md)
-for what each buys, what it costs, and how to turn it on.
+Ed25519 **update signing** is active as of v0.5.0. Apple **notarization** is built but
+inactive pending a Developer ID. See [`docs/MAINTAINER-SETUP.md`](docs/MAINTAINER-SETUP.md).
 
 ## 🤝 Contributing
 

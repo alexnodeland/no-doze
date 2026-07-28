@@ -10,7 +10,17 @@ minutes, once.
 
 ---
 
-## 1. Update authenticity (Ed25519 signing)
+## 1. Update authenticity (Ed25519 signing) — ✅ ACTIVE since v0.5.0
+
+> The key ceremony below has been completed. `UPDATE_SIGNING_KEY` is set, the public
+> key is committed, and every release from v0.5.0 onward is signed. The instructions
+> remain for reference and for key rotation.
+>
+> **The private key lives outside this repository.** It was written to
+> `~/nodoze-update-signing-key.pem` on the maintainer's machine. Move it into a
+> password manager and delete the file — if it is lost, every client running a
+> signature-enforcing build will refuse all future updates.
+
 
 **What is true today.** NoDoze verifies the SHA-256 digest GitHub publishes for the
 release asset, and refuses to install anything that does not match, or that carries no
