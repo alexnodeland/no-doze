@@ -104,3 +104,24 @@ after publication, are now rejected. What it does **not** buy: authenticity. The
 digest and the payload come from the same origin, so a compromised publishing account
 can supply a matching pair. The EdDSA-signature follow-up below is still the real fix,
 and it needs a signing key the maintainer creates and guards.
+
+## Amendment (2026-07-28, part 3) — the signature follow-up is built
+
+The follow-up named above ("drop in Sparkle for signed background updates") is
+addressed without taking the Sparkle dependency, which the pure-`swiftc` build
+(ADR 0004) cannot accommodate anyway. Ed25519 via CryptoKit is in the SDK:
+
+- `UpdateSignature` (covered) owns the policy — whether a signature is required, and
+  what every failure means. `SignatureFetcher` (shim) fetches the detached `.sig` and
+  runs the verifier.
+- `release.yml` signs the asset's SHA-256 when `UPDATE_SIGNING_KEY` exists, and emits
+  a CI warning when it does not.
+- `scripts/generate-signing-key.sh` produces the keypair.
+
+Enforcement is a property of the *installed* build: a copy with no compiled-in key
+rests on the digest, and a copy with one cannot be talked out of enforcing, because
+the key is already on the user's disk.
+
+The remaining step is a key ceremony, not code — see `docs/MAINTAINER-SETUP.md`.
+Notarization is likewise unblocked in the workflow and blocked on an Apple Developer
+ID that only the maintainer can obtain.

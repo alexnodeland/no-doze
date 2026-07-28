@@ -21,10 +21,10 @@ criteria ([RFC 0001 §7](../rfcs/0001-nodoze.md#7-acceptance-criteria)).
 | [launch-at-login.feature](launch-at-login.feature) | `LoginItemStatusTests`, `SettingsTests` | AC-9 |
 | [low-battery-auto-off.feature](low-battery-auto-off.feature) | `BatteryPolicyTests`, `SessionCoordinatorTests` | AC-10 |
 | [appearance.feature](appearance.feature) | `SettingsTests` | AC-13 |
-| [update-check.feature](update-check.feature) | `UpdateCheckTests` | AC-14 |
+| [update-check.feature](update-check.feature) | `UpdateCheckTests`, `UpdateScheduleTests` (cache policy) | AC-14 |
 | [global-hotkey.feature](global-hotkey.feature) | `HotkeyTests` | v0.2 (ADR 0017) |
 | [triggers.feature](triggers.feature) | `TriggerPolicyTests`, `TriggerCoordinatorTests`, `SessionCoordinatorTests` | v0.2 (ADR 0016) |
-| [in-app-updates.feature](in-app-updates.feature) | `UpdateScheduleTests`, `UpdateCheckTests`, `UpdatePlanTests` | v0.3 (ADR 0018) |
+| [in-app-updates.feature](in-app-updates.feature) | `UpdateScheduleTests`, `UpdateCheckTests`, `UpdatePlanTests`, `UpdateSignatureTests` | v0.3 (ADR 0018) |
 | (gate itself) | `CoverageManifestTests` + `coverage-gate.py`, over `logic-manifest.txt` | AC-15 |
 
 ## Test files and the logic they cover
@@ -47,7 +47,8 @@ criteria ([RFC 0001 §7](../rfcs/0001-nodoze.md#7-acceptance-criteria)).
 | `UpdateScheduleTests.swift` | `UpdateSchedule.swift` |
 | `SessionCoordinatorTests.swift` | `SessionCoordinator.swift` (intent + manual-vs-trigger ordering) |
 | `SessionDisplayTests.swift` | `SessionDisplay.swift` (state → menu bar + VoiceOver) |
-| `UpdatePlanTests.swift` | `UpdatePlan.swift` (download validation, bundle-swap command) |
+| `UpdatePlanTests.swift` | `UpdatePlan.swift` (download validation, digest check, bundle-swap command) |
+| `UpdateSignatureTests.swift` | `UpdateSignature.swift` (is a signature required; does this one satisfy it) |
 | `CoverageManifestTests.swift` | the coverage boundary itself (`logic-manifest.txt` vs `Sources/`) |
 
 ## Checks that are not unit tests

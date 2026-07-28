@@ -8,13 +8,20 @@ import Foundation
 final class ReleaseChecker: ReleaseChecking {
     private let endpoint = URL(string: "https://api.github.com/repos/alexnodeland/no-doze/releases/latest")!
 
-    func fetchLatest() async throws -> GitHubRelease {
+    func fetchLatest(bypassingCache: Bool) async throws -> GitHubRelease {
         var request = URLRequest(url: endpoint)
+        request.cachePolicy = bypassingCache ? .reloadIgnoringLocalCacheData : .useProtocolCachePolicy
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         let (data, _) = try await URLSession.shared.data(for: request)
         let dto = try JSONDecoder().decode(ReleaseDTO.self, from: data)
         let asset = dto.assets.first { $0.name.hasSuffix("universal.zip") }
-        return GitHubRelease(tagName: dto.tagName, zipAssetURL: asset?.browserDownloadURL, zipAssetDigest: asset?.digest)
+        let signature = dto.assets.first { $0.name.hasSuffix("universal.zip.sig") }
+        return GitHubRelease(
+            tagName: dto.tagName,
+            zipAssetURL: asset?.browserDownloadURL,
+            zipAssetDigest: asset?.digest,
+            signatureAssetURL: signature?.browserDownloadURL
+        )
     }
 }
 

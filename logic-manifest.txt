@@ -38,3 +38,4 @@ Sources/SessionController.swift
 Sources/SessionCoordinator.swift
 Sources/SessionDisplay.swift
 Sources/UpdatePlan.swift
+Sources/UpdateSignature.swift

@@ -99,3 +99,42 @@ Feature: In-app updates
     But the digest and the payload come from the same origin
     And a compromised publishing account could supply a matching pair
     And real authenticity still awaits the signature in ADR 0018's follow-up
+
+  # --- Authenticity (UpdateSignatureTests) ------------------------------------
+  # The digest proves the bytes are what the release advertised. Only a signature
+  # made with a key GitHub never sees proves the release came from the maintainer.
+
+  Scenario: A build with no compiled-in public key installs on the digest alone
+    Given this build has no trusted public key
+    When an update is verified
+    Then no signature is required
+    And the SHA-256 digest check still applies
+
+  Scenario: A build with a public key requires a valid signature
+    Given this build has a trusted Ed25519 public key compiled in
+    When the release carries a signature that verifies over the asset digest
+    Then the install proceeds
+
+  Scenario Outline: An enforcing build refuses anything it cannot verify
+    Given this build has a trusted Ed25519 public key compiled in
+    When the release offers "<signature>"
+    Then the install is refused with "<verdict>"
+
+    Examples:
+      | signature                  | verdict            |
+      | (none)                     | missingSignature   |
+      | (empty or whitespace)      | missingSignature   |
+      | not valid base64           | malformedSignature |
+      | base64 of 63 bytes         | malformedSignature |
+      | a signature by another key | invalidSignature   |
+
+  Scenario: Enforcement cannot be revoked over the network
+    Given a shipped build has a public key compiled into it
+    When an attacker controls the release feed
+    Then they cannot remove the key from the copy already on the user's disk
+    And that build requires a valid signature for every future update
+
+  Scenario: What is signed is the verified digest, not the raw archive
+    Given the downloaded bytes have already been checked against the release digest
+    Then the signature is verified over that lowercase hex digest as ASCII
+    And the archive never has to be held in memory to verify it

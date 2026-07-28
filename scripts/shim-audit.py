@@ -45,6 +45,7 @@ BUDGETS = {
     "Notifier.swift": 0,
     "PowerObserver.swift": 3,
     "ReleaseChecker.swift": 0,
+    "SignatureFetcher.swift": 2,
     "SystemServices.swift": 0,
     # 4 → 5 (2026-07-28): the streaming SHA-256 read loop for update verification.
     # The decisions it serves — which digests are acceptable, and what a mismatch
@@ -63,13 +64,18 @@ EXEMPT = {
 }
 
 # Constructs that represent a decision the code is making.
+#
+# Each keyword carries a negative lookahead for a following colon, because Swift
+# argument labels are spelled like keywords — `isValidSignature(sig, for: message)`
+# is a function call, not a loop. Counting those inflated SignatureFetcher and would
+# have pushed a budget up for a construct that does not branch at all.
 BRANCH_PATTERNS = [
-    r"\bif\b",
-    r"\bguard\b",
-    r"\bswitch\b",
-    r"\bcatch\b",
-    r"\bwhile\b",
-    r"\bfor\b",
+    r"\bif\b(?!\s*:)",
+    r"\bguard\b(?!\s*:)",
+    r"\bswitch\b(?!\s*:)",
+    r"\bcatch\b(?!\s*:)",
+    r"\bwhile\b(?!\s*:)",
+    r"\bfor\b(?!\s*:)",
     r"\?\?",
 ]
 BRANCH_RE = re.compile("|".join(BRANCH_PATTERNS))

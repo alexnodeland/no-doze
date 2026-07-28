@@ -37,6 +37,7 @@ final class CoverageManifestTests: XCTestCase {
         "LoginItem.swift": "SMAppService",
         "Notifier.swift": "UNUserNotificationCenter",
         "ReleaseChecker.swift": "URLSession",
+        "SignatureFetcher.swift": "URLSession + CryptoKit Ed25519",
         "UpdateInstaller.swift": "URLSession, Process, NSApp",
         "HotkeyManager.swift": "Carbon RegisterEventHotKey",
         "AppMonitor.swift": "NSWorkspace running-application notifications",
@@ -66,6 +67,7 @@ final class CoverageManifestTests: XCTestCase {
         "Sources/SessionCoordinator.swift",
         "Sources/SessionDisplay.swift",
         "Sources/UpdatePlan.swift",
+        "Sources/UpdateSignature.swift",
     ]
 
     private func environmentValue(_ key: String) throws -> String {
